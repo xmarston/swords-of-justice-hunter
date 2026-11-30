@@ -291,6 +291,11 @@ class App:
         due = time.monotonic() - self.asleep_probe_at >= ASLEEP_PROBE_EVERY
         if self.asleep_alerted or not self.awaiting_review or not due:
             return
+        if (
+            self._screen() == "overworld"
+        ):  # the battle is over (caught or run from by hand)
+            self.asleep_alerted = True
+            return
         with self._pad_lock:
             if self.running or self.manual is not None:  # the manual pad holds the port
                 return
@@ -435,7 +440,7 @@ class App:
             if refused:
                 return refused
             return self._with_manual_pad(
-                lambda pad, _note: self._catch_press(pad, action, key)
+                lambda pad, note: self._catch_press(pad, action, key, note)
             )
 
     def _catch_refusal(self, action: str, screen: str) -> tuple[bool, str] | None:
@@ -445,12 +450,23 @@ class App:
             return None if on_menu else (False, t("catch.no_menu"))
         if self.catch_phase != "balls":
             return False, t("catch.open_first")
+        if not screen:  # no fresh frame, or one that can't be read: never press blind
+            return False, t("catch.no_picture")
+        if screen == "overworld":
+            self.catch_phase = None
+            return False, t("catch.battle_over")
         if on_menu:  # the list closed by itself (or never opened)
             self.catch_phase = None
             return False, t("catch.list_closed")
         return None
 
     def _catch_press(
+        self, pad: c.Controller, action: str, key: str, note: str
+    ) -> tuple[bool, str]:
+        ok, message = self._catch_result(pad, action, key)
+        return ok, message + note
+
+    def _catch_result(
         self, pad: c.Controller, action: str, key: str
     ) -> tuple[bool, str]:
         _press(pad, key)

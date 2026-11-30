@@ -745,6 +745,7 @@ def test_console_asleep_alert_once_per_stop(events, monkeypatch):
 
     monkeypatch.setattr(padcheck, "probe_pad", probe)
     monkeypatch.setattr(state, "ASLEEP_PROBE_EVERY", 0)
+    monkeypatch.setattr(events, "_screen", lambda _after=0.0: None)  # "No Signal"
     events._watch_asleep()
     assert probes == []  # nothing waits for the user
     events.on_event(
@@ -756,9 +757,22 @@ def test_console_asleep_alert_once_per_stop(events, monkeypatch):
     assert events.asleep == [events.profile.encounters]
 
 
+def test_no_asleep_alert_once_the_battle_is_over(events, monkeypatch):
+    monkeypatch.setattr(padcheck, "probe_pad", lambda *_a, **_k: pytest.fail("probed"))
+    monkeypatch.setattr(state, "ASLEEP_PROBE_EVERY", 0)
+    monkeypatch.setattr(events, "_screen", lambda _after=0.0: "overworld")
+    events.on_event(
+        "stop", {"kind": "shiny", "reason": "r", "clip": None, "snapshot": None}
+    )
+    events._watch_asleep()
+    assert events.asleep == []
+    assert events.asleep_alerted  # caught or run from by hand: stop watching
+
+
 def test_console_asleep_check_leaves_a_manual_pad_alone(events, monkeypatch):
     monkeypatch.setattr(padcheck, "probe_pad", lambda *_a, **_k: pytest.fail("probed"))
     monkeypatch.setattr(state, "ASLEEP_PROBE_EVERY", 0)
+    monkeypatch.setattr(events, "_screen", lambda _after=0.0: None)
     events.on_event(
         "stop", {"kind": "shiny", "reason": "r", "clip": None, "snapshot": None}
     )
@@ -950,6 +964,37 @@ def test_no_ball_press_once_the_battle_menu_is_back(catching, action):
     assert catching.catch(action) == (False, t("catch.list_closed"))
     assert catching.catch_phase is None
     assert catching.presses == []  # A would run away, B would move the cursor
+
+
+@pytest.mark.parametrize("action", ["throw", "cancel", "left", "right"])
+def test_no_ball_press_without_a_readable_screen(catching, action):
+    catching.catch_phase = "balls"
+    catching.screens = [""]
+    assert catching.catch(action) == (False, t("catch.no_picture"))
+    assert catching.catch_phase == "balls"
+    assert catching.presses == []
+
+
+def test_no_ball_press_after_the_battle(catching):
+    catching.catch_phase = "balls"
+    catching.screens = ["overworld"]
+    assert catching.catch("throw") == (False, t("catch.battle_over"))
+    assert catching.catch_phase is None
+    assert catching.presses == []
+
+
+def test_after_a_throw_the_balls_can_open_again(catching):
+    catching.catch_phase = "thrown"
+    catching.screens = ["battle_menu:fight", "other"]
+    assert catching.catch("open") == (True, t("catch.opened"))
+
+
+def test_a_catch_press_right_after_a_reset_says_so(catching):
+    catching.fresh_reset = True
+    catching.screens = ["battle_menu:fight", "other"]
+    ok, msg = catching.catch("open")
+    assert ok
+    assert msg.endswith(t("manual.first_press"))
 
 
 def test_cancel_presses_b_once(catching):

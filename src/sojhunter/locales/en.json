@@ -307,5 +307,7 @@
   "catch.cancel_btn": "Cancel (B)",
   "catch.done": "Thrown. Watch the picture: if it says it was caught, congratulations.",
   "catch.prev": "Previous ball (◀)",
-  "catch.next": "Next ball (▶)"
+  "catch.next": "Next ball (▶)",
+  "catch.no_picture": "I can't read the picture right now, so I press nothing. Try again.",
+  "catch.battle_over": "I see the map: the battle is over."
 }

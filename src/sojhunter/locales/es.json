@@ -307,5 +307,7 @@
   "catch.cancel_btn": "Cancelar (B)",
   "catch.done": "Lanzada. Mira la imagen: si sale «¡Capturado!», enhorabuena.",
   "catch.prev": "Ball anterior (◀)",
-  "catch.next": "Ball siguiente (▶)"
+  "catch.next": "Ball siguiente (▶)",
+  "catch.no_picture": "Ahora mismo no reconozco la imagen, así que no pulso nada. Prueba otra vez.",
+  "catch.battle_over": "Veo el mapa: el combate ha terminado."
 }

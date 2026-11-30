@@ -463,7 +463,7 @@ function renderCatch() {
     li.classList.toggle("current", i === done + 1);
     li.querySelector(".catch-mark").textContent = i <= done ? "✓" : String(i);
   }
-  $("catchOpen").hidden = phase !== null;
+  $("catchOpen").hidden = phase === "balls";  // after a throw too: a ball can break free
   $("catchPick").hidden = phase !== "balls";
   $("catchDone").hidden = phase !== "thrown";
   $("catchCancel").hidden = phase !== "balls";
