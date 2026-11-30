@@ -336,6 +336,7 @@ def test_no_arguments_pass_no_empty_value():
         ({"ok": True, "error": None}, "updated", None),
         ({"ok": False, "error": "busy file"}, "failed", "busy file"),
         ("not json", "failed", "Expecting"),
+        ('{"ok": false, "error": "está en uso"}', "failed", "est� en uso"),
     ],
 )
 def test_the_outcome_is_told_once_after_the_restart(
@@ -345,7 +346,7 @@ def test_the_outcome_is_told_once_after_the_restart(
     (u.work / "new").mkdir(parents=True)
     (u.work / "download.zip").write_bytes(b"zip")
     raw = result if isinstance(result, str) else json.dumps(result)
-    (u.work / "result.json").write_text(raw, encoding="utf-8")
+    (u.work / "result.json").write_bytes(raw.encode("latin-1"))  # not UTF-8 when odd
     u.read_result()
     assert u.job is not None
     assert u.job["phase"] == phase

@@ -301,7 +301,7 @@ class SelfUpdater:
         """After a restart: tell the outcome once, and clear what the download left."""
         result = self.work / "result.json"
         try:
-            raw = json.loads(result.read_text(encoding="utf-8-sig"))
+            raw = json.loads(result.read_bytes().decode("utf-8-sig", errors="replace"))
         except FileNotFoundError:
             return
         except (OSError, ValueError) as e:
