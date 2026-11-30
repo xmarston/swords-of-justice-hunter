@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import serial.tools.list_ports
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from sojhunter import APP_NAME, i18n, notify
+from sojhunter import APP_NAME, __version__, i18n, notify
 from sojhunter.app.state import lan_ip
 from sojhunter.hunt.runner import NEAR_MISS_KEEP, list_near_misses
 from sojhunter.i18n import t
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 STREAM_FPS = 15
+VERSION_MARK = "__VERSION__"  # in ui/index.html, replaced by the app version
 HTTP_DEFAULT_PORT = 80
 LOCAL_NAMES = frozenset({"127.0.0.1", "localhost"})
 HOST_RE = re.compile(r"^(?P<name>[a-z0-9.-]+)(?::(?P<port>\d{1,5}))?$")
@@ -128,7 +129,15 @@ def _pages(web: Flask) -> None:
 
     @web.get("/")
     def index() -> Response:
-        return send_from_directory(UI, "index.html")
+        # The page asks for its icon, script and style with the version in the URL, so an
+        # update is never served from an old cache: the app window (Edge) kept showing the
+        # previous icon in the taskbar after an update otherwise.
+        page = (UI / "index.html").read_text(encoding="utf-8")
+        return Response(
+            page.replace(VERSION_MARK, __version__),
+            mimetype="text/html",
+            headers={"Cache-Control": "no-cache"},
+        )
 
     @web.get("/ui/<path:name>")
     def static_files(name: str) -> Response:
