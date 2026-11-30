@@ -9,13 +9,10 @@ direction (UP DOWN LEFT RIGHT), optionally "*N" to repeat; "wait=S" pauses.
 Uses the app's port and capture card (data/settings.json). The frame is saved to debug/pad.jpg.
 """
 
-import pathlib
 import sys
 import time
 
 import cv2
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
 
 from sojhunter import settings
 from sojhunter.device import controller as c

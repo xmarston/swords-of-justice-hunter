@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,17 +7,43 @@ name = "swords-of-justice-hunter"
 dynamic = ["version"]
 description = "Camp-reset shiny hunting for static Pokémon in Pokémon Sword/Shield (capture card + ESP32 controller)."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md"]
 requires-python = ">=3.13"
+keywords = ["pokemon", "shiny-hunting", "automation", "capture-card", "esp32"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: English",
+    "Natural Language :: Spanish",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Games/Entertainment",
+    "Typing :: Typed",
+]
 dependencies = [
     "flask>=3.0",
-    "numpy>=1.26",
-    "opencv-python>=4.5",
+    "numpy>=2.1",
+    "opencv-python>=4.10",
     "pyserial>=3.5",
 ]
 
+[project.urls]
+Homepage = "https://github.com/xmarston/swords-of-justice-hunter"
+Issues = "https://github.com/xmarston/swords-of-justice-hunter/issues"
+Releases = "https://github.com/xmarston/swords-of-justice-hunter/releases"
+
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = [
+    "mypy>=1.13",
+    "pre-commit>=4",
+    "pytest>=8",
+    "pytest-cov>=6",
+    "ruff>=0.8",
+    "types-pyserial>=3.5",
+]
 build = ["pyinstaller>=6"]
 
 [tool.uv]
@@ -33,17 +59,103 @@ version = { attr = "sojhunter.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-sojhunter = ["ui/*", "locales/*.json"]
+sojhunter = ["py.typed", "ui/*", "locales/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+addopts = ["--strict-markers", "--strict-config", "-ra"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["sojhunter"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "if __name__ == .__main__.:"]
 
 [tool.ruff]
-line-length = 120
+line-length = 88
 target-version = "py313"
 src = ["src", "tests", "tools"]
 
+[tool.ruff.format]
+docstring-code-format = true
+
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP"]
-ignore = ["E741"]
+select = [
+    "A",     # builtins shadowing
+    "ANN",   # type annotations
+    "ARG",   # unused arguments
+    "B",     # bugbear
+    "BLE",   # blind except
+    "C4",    # comprehensions
+    "C90",   # complexity
+    "D",     # docstrings (Google style)
+    "E",     # pycodestyle errors
+    "ERA",   # commented-out code
+    "F",     # pyflakes
+    "FBT",   # boolean traps
+    "FURB",  # refurb
+    "G",     # logging format
+    "I",     # isort
+    "ISC",   # implicit string concatenation
+    "LOG",   # logging
+    "N",     # pep8 naming
+    "PERF",  # performance
+    "PIE",   # misc lints
+    "PL",    # pylint
+    "PT",    # pytest style
+    "PTH",   # pathlib
+    "RET",   # return statements
+    "RSE",   # raise
+    "RUF",   # ruff
+    "S",     # bandit
+    "SIM",   # simplify
+    "SLF",   # private member access
+    "T20",   # print
+    "TC",    # type-checking imports
+    "TID",   # tidy imports
+    "TRY",   # exceptions
+    "UP",    # pyupgrade
+    "W",     # pycodestyle warnings
+]
+ignore = [
+    "D102",     # docstrings on every method: names and types carry most of it
+    "D103",     # ...and on every function
+    "D105",     # magic methods
+    "D107",     # __init__ (the class docstring covers it)
+    "E501",     # the formatter decides line length; long strings are allowed
+    "PLR2004",  # pixel thresholds and protocol constants read best as literals
+    "S603",     # subprocess with a list of arguments (ffmpeg): no shell involved
+    "S607",     # ffmpeg is found on PATH by design when not bundled
+    "TRY003",   # messages on standard exceptions are fine
+    "COM812",   # conflicts with the formatter
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "D", "FBT", "PLR0913", "S101", "SLF001"]
+"tools/**" = ["ANN", "D", "T20", "PLR0912", "PLR0915", "C901"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.pylint]
+max-args = 8
+max-positional-args = 5
+
+[tool.mypy]
+python_version = "3.13"
+mypy_path = "src"
+packages = ["sojhunter"]
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]

@@ -6,14 +6,10 @@ capture card (data/settings.json).
     python test_buttons.py
 """
 
-import pathlib
-import sys
 import time
 
 import cv2
 import numpy as np
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
 
 from sojhunter import settings
 from sojhunter.device import controller as c
@@ -43,8 +39,10 @@ def main():
         print(f"red before: {before:.2f}")
         t = time.monotonic()
         with c.Controller(cfg["port"]) as pad:
-            print(f"controller ready in {time.monotonic() - t:.2f}s: {pad.info['board']} "
-                  f"mode 0x{pad.info['controller_mode']:04x}")
+            print(
+                f"controller ready in {time.monotonic() - t:.2f}s: {pad.info['board']} "
+                f"mode 0x{pad.info['controller_mode']:04x}"
+            )
             time.sleep(1.0)
             pad.press(c.X, 100, 100)
             pad.wait()
@@ -60,10 +58,23 @@ def main():
                 print("  device:", text)
     strip = np.hstack([cv2.resize(img, (640, 360)) for _, img in shots])
     for i, (label, _) in enumerate(shots):
-        cv2.putText(strip, label, (10 + 640 * i, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 255), 2)
+        cv2.putText(
+            strip,
+            label,
+            (10 + 640 * i, 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1,
+            (0, 255, 255),
+            2,
+        )
     cv2.imwrite(str(OUT / "test_buttons.jpg"), strip)
     ok = before < 0.2 and menu > 0.4 and after < 0.2
-    print("RESULT:", "OK - X opened the menu and B closed it" if ok else "CHECK debug/test_buttons.jpg")
+    print(
+        "RESULT:",
+        "OK - X opened the menu and B closed it"
+        if ok
+        else "CHECK debug/test_buttons.jpg",
+    )
 
 
 if __name__ == "__main__":

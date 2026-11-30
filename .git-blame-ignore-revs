@@ -1,0 +1,3 @@
+# Formatting-only commits, skipped by git blame (git config blame.ignoreRevsFile .git-blame-ignore-revs).
+# ruff format at 88 columns
+0ce0ade64e38f23aee62f6bff89406ce46e558cf

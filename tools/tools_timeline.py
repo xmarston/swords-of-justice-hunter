@@ -7,12 +7,9 @@ Run the screen-state classifier over a recording and print a compact timeline.
 import argparse
 import pathlib
 import subprocess
-import sys
 
 import cv2
 import numpy as np
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
 
 from sojhunter.vision.detectors import classify
 
@@ -20,8 +17,21 @@ W, H = 960, 540
 
 
 def frames(path, fps):
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path),
-           "-vf", f"fps={fps},scale={W}:{H}", "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(path),
+        "-vf",
+        f"fps={fps},scale={W}:{H}",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "bgr24",
+        "pipe:1",
+    ]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     size = W * H * 3
     i = 0
@@ -37,7 +47,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
     ap.add_argument("--fps", type=float, default=10)
-    ap.add_argument("--dump", default="", help="folder to save the first frame of each segment")
+    ap.add_argument(
+        "--dump", default="", help="folder to save the first frame of each segment"
+    )
     args = ap.parse_args()
     dump = pathlib.Path(args.dump) if args.dump else None
     if dump:
@@ -53,7 +65,9 @@ def main():
             if dump:
                 cv2.imwrite(str(dump / f"{t:07.2f}_{s.replace(':', '-')}.jpg"), img)
     for s, a, b in segs:
-        print(f"{int(a // 60)}:{a % 60:05.2f} - {int(b // 60)}:{b % 60:05.2f}  ({b - a + 1 / args.fps:4.1f}s)  {s}")
+        print(
+            f"{int(a // 60)}:{a % 60:05.2f} - {int(b // 60)}:{b % 60:05.2f}  ({b - a + 1 / args.fps:4.1f}s)  {s}"
+        )
 
 
 if __name__ == "__main__":

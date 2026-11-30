@@ -99,7 +99,16 @@ You need [uv](https://docs.astral.sh/uv/) and ffmpeg on PATH.
 ```powershell
 uv sync
 uv run python -m sojhunter
-uv run pytest
+```
+
+Before sending a change, run the same checks as CI. `uv run pre-commit install` runs the
+lint, format and type checks on every commit:
+
+```powershell
+uv run ruff format .     # formatting (Black style, 88 columns)
+uv run ruff check .      # lint
+uv run mypy              # strict type checking
+uv run pytest            # tests; no controller or capture card needed
 ```
 
 Build the portable folder and zip (`dist/`) with a GPL build of ffmpeg (clips use libx264):

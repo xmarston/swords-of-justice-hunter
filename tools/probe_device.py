@@ -7,11 +7,7 @@ Sends no button presses and does not change the controller mode or pairing.
 
 import argparse
 import logging
-import pathlib
-import sys
 import time
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
 
 from sojhunter import settings
 from sojhunter.device.pabotbase import CONTROLLER_NAMES, PABotBase
@@ -46,8 +42,12 @@ def main():
         print(f"  Firmware:         {info['firmware']}  name={info['name']!r}")
         print(f"  Protocol:         {proto}  (key {proto // 100}, minor {proto % 100})")
         print(f"  Queue size:       {info['queue_size']}")
-        print("  Controllers:      " + ", ".join(
-            f"0x{c:04x} {CONTROLLER_NAMES.get(c, '?')}" for c in info["controllers"]))
+        print(
+            "  Controllers:      "
+            + ", ".join(
+                f"0x{c:04x} {CONTROLLER_NAMES.get(c, '?')}" for c in info["controllers"]
+            )
+        )
         mode = info["controller_mode"]
         print(f"  Current mode:     0x{mode:04x} {CONTROLLER_NAMES.get(mode, '?')}")
 
@@ -56,7 +56,9 @@ def main():
         while time.monotonic() < end:
             t = time.monotonic()
             st = dev.status()
-            print(f"  status {decode_status(st)}  ({(time.monotonic() - t) * 1000:.0f} ms)")
+            print(
+                f"  status {decode_status(st)}  ({(time.monotonic() - t) * 1000:.0f} ms)"
+            )
             time.sleep(max(0, 1 - (time.monotonic() - t)))
 
         if dev.events:

@@ -1,215 +1,312 @@
-"""
-The app's state: capture card, controller checks, the manual pad, the running hunt and
-what the UI shows. The web routes (server.py) only call into this.
+"""The app's state: capture card, controller, manual pad, the running hunt, what the UI shows.
+
+The web routes (server.py) only call into `App`.
+
+Threads: the web server runs one thread per request, the hunt has its own thread, and
+`watch_pad` a third. Three locks keep them apart, always taken in this order:
+
+* `_hunt_lock` (re-entrant): check-and-act on "is a hunt running": start, resume and
+  the profile changes. Held for as long as a start takes (tens of seconds at worst).
+* `_pad_lock`: the serial port, shared by a probe, the manual pad and the hunt.
+* `_lock` (re-entrant): short sections only, for the settings and the lists the hunt
+  thread appends to while the web threads read them.
+
+`_capture_lock` guards opening the capture card and is never held with the others.
 """
 
 from __future__ import annotations
 
-import collections
 import datetime as dt
-import json
+import itertools
 import logging
 import socket
 import statistics
 import threading
 import time
+from typing import TYPE_CHECKING, Any, TypedDict
 
-import cv2
-import numpy as np
-import serial.tools.list_ports
+from sojhunter import i18n
+from sojhunter import settings as cfg
+from sojhunter.app import pad as padcheck
+from sojhunter.app.alerts import DiscordAlerts
+from sojhunter.app.frames import VIEW_WIDTH, decode_half, view_frame
+from sojhunter.app.history import RECENT_SHOWN, EncounterHistory, make_record
+from sojhunter.device import controller as c
+from sojhunter.hunt import profiles
+from sojhunter.hunt.runner import Hunter
+from sojhunter.i18n import language, t
+from sojhunter.paths import DATA
+from sojhunter.vision.capture import Capture
+from sojhunter.vision.detectors import classify
+from sojhunter.winutil import beep
 
-from .. import notify
-from .. import settings as cfg
-from ..device import controller as c
-from ..device.pabotbase import PABotBase
-from ..hunt import profiles
-from ..hunt.runner import Hunter
-from ..i18n import language, t
-from ..paths import DATA
-from ..vision.capture import Capture
-from ..vision.detectors import classify
-from ..winutil import beep
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from sojhunter.app.history import EncounterRecord
+    from sojhunter.app.pad import PadStatus
 
 HISTORY = DATA / "encounters.jsonl"
 DEFAULT_PORT = 8765
-RESUME_WAIT = 15.0          # seconds from the A on HUIR until the map must be back
+RESUME_WAIT = 15.0  # seconds from the A on HUIR until the map must be back
+RESUME_POLL = 0.25
+REVIEW_STOP_KINDS = frozenset({"shiny", "check"})  # stops left on screen for the user
+MANUAL_IDLE_CLOSE = 15.0  # seconds without a manual press before the port is released
+MANUAL_READY_TIMEOUT = 3.0  # seconds the console may take to accept the manual pad
+WATCH_INTERVAL = 2.0  # seconds between looks at the controller's port
+SCREEN_WAIT = 2.0  # seconds to wait for a fresh frame
+SCREEN_POLL = 0.03
+FLEE_STEPS = 7  # cursor moves allowed to get from the battle menu's first entry to HUIR
+FLEE_CURSOR_WAIT = 0.35  # let the cursor move before looking again
+CLOSE_PRESSES = 3  # B presses of the CLOSE shortcut
+CLOSE_PAUSE = 0.5
+SHUTDOWN_JOIN = 15.0  # seconds to let a stopping hunt finish
+LAN_PROBE = (
+    "10.255.255.255",
+    1,
+)  # nothing is sent: it only picks the outgoing interface
+RATE_UNKNOWN = "—"  # rate text while fewer than two encounters have been timed
 
-log = logging.getLogger("app")
+log = logging.getLogger(__name__)
+
+
+class LastStop(TypedDict):
+    """Why the last hunt stopped, as the UI's banner shows it."""
+
+    kind: str  # "shiny", "check", "error" or "user"
+    reason: str
+    clip: str | None
+    recalibrate: bool
+    time: str
+
+
+class HuntStatus(TypedDict):
+    """What the running hunt last reported."""
+
+    phase: str | None
+    state: str | None
+    calibration: list[int] | None  # [samples taken, samples needed] while calibrating
 
 
 def lan_ip() -> str:
+    """This PC's address on the local network (127.0.0.1 when there is none)."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))
-            return s.getsockname()[0]
+            s.connect(LAN_PROBE)
+            return str(s.getsockname()[0])
     except OSError:
         return "127.0.0.1"
 
 
-def probe_pad(port: str, fix: bool = False) -> dict:
-    """Read-only check of the controller port: identify the ESP32 and ask whether the Switch
-    sees it. Never presses anything and never changes controller mode or pairing."""
-    def res(level, key, **kw):
-        # key and kw are kept so state() can show the text again if the language changes
-        return {"level": level, "key": key, "kw": kw, "text": t(key, **kw), "port": port, "time": time.time()}
-    if not port:
-        return res("bad", "pad.port_missing")
-    if port not in {p.device for p in serial.tools.list_ports.comports()}:
-        return res("bad", "pad.not_connected", port=port)
-    # Right after plugging in, Windows lists the port a moment before it can be opened.
-    for attempt in range(4):
-        dev = PABotBase(port)
-        try:
-            dev.open()
-            break
-        except Exception:  # noqa: BLE001
-            if attempt == 3:
-                return res("bad", "pad.cannot_open", port=port)
-            time.sleep(1)
-    try:
-        try:
-            info = dev.handshake()
-        except Exception:  # noqa: BLE001
-            return res("bad", "pad.no_response", port=port)
-        # After plugging in, the console takes ~3 s to accept the controller.
-        deadline = time.monotonic() + 6
-        while True:
-            try:
-                st = dev.status()
-            except Exception:  # noqa: BLE001
-                st = 0
-            if st & 2:
-                return res("ok", "pad.ok", board=info["board"], port=port)
-            if time.monotonic() > deadline:
-                break
-            time.sleep(0.3)
-    finally:
-        dev.close()
-    if not fix:
-        return res("warn", "pad.not_seen", port=port)
-    log.info("controller not seen by the console: resetting the ESP32 on %s", port)
-    try:
-        c.hard_reset(port)
-    except Exception:  # noqa: BLE001
-        log.exception("reset failed")
-    again = probe_pad(port)
-    if again["level"] == "ok":
-        res_ok = res("ok", "pad.reset_ok", board=info["board"], port=port)
-        res_ok["reset"] = True      # the ESP32 was just restarted
-        return res_ok
-    return res("warn", "pad.reset_failed", port=port)
+def _press(pad: c.Controller, key: str) -> None:
+    """One press exactly as the hunter makes it (hold, release, wait for the pad)."""
+    Hunter._press(pad, key)  # noqa: SLF001 - the manual pad must press like the hunt does
 
 
 class App:
-    def __init__(self, http_port: int = DEFAULT_PORT):
+    """The running application: owns the capture, the hunt and the settings."""
+
+    MANUAL_KEYS = frozenset(c.BUTTON_NAMES) | frozenset(c.DPAD_NAMES)
+
+    def __init__(self, http_port: int = DEFAULT_PORT) -> None:
         self.http_port = http_port
         self.settings = cfg.load()
-        self.lock = threading.Lock()
-        self.last_seen = time.monotonic()   # last /api/state poll from a window
-        self.bye_at: float | None = None    # a window said it was closing
-        self.pad = {"level": "checking", "key": "pad.checking", "kw": {}, "text": t("pad.checking"),
-                    "port": None, "time": None}
-        self.pad_lock = threading.Lock()    # a probe, the manual pad and the hunt never share the port
-        self.manual: c.Controller | None = None    # manual pad connection, closed when idle
+        self._lock = threading.RLock()
+        self._hunt_lock = threading.RLock()
+        self._pad_lock = threading.Lock()
+        self._capture_lock = threading.Lock()
+        self.last_seen = time.monotonic()  # last /api/state poll from a window
+        self.bye_at: float | None = None  # a window said it was closing
+        self.pad: PadStatus = padcheck.checking()
+        self.manual: c.Controller | None = (
+            None  # manual pad connection, closed when idle
+        )
         self.manual_used = 0.0
-        self.fresh_reset = False            # ESP32 just restarted: the console swallows the next press
+        self.fresh_reset = False  # ESP32 just restarted: the console swallows a press
         self.cap: Capture | None = None
         self.cap_error: str | None = None
         self.hunter: Hunter | None = None
         self.thread: threading.Thread | None = None
         self.stop_evt: threading.Event | None = None
-        self.status = {"phase": None, "state": None, "calibration": None}
-        self.profile = profiles.current(self.settings.get("profile"))
-        if self.settings.get("profile") != self.profile.id:
-            self.settings = cfg.save({**self.settings, "profile": self.profile.id})
-        self.last_stop: dict | None = None
-        self.encounters = collections.deque(maxlen=50)
+        self.status: HuntStatus = {"phase": None, "state": None, "calibration": None}
+        self.profile = profiles.current(self.settings["profile"])
+        if self.settings["profile"] != self.profile.id:
+            self._patch_settings(profile=self.profile.id)
+        self.last_stop: LastStop | None = None
+        self.history = EncounterHistory(HISTORY)
         self.session_times: list[float] = []
-        if HISTORY.exists():
-            for line in HISTORY.read_text(encoding="utf-8").splitlines()[-50:]:
-                try:
-                    self.encounters.append(json.loads(line))
-                except ValueError:
-                    pass
+        self.alerts = DiscordAlerts(lambda: self.settings)
+
+    # ------------------------------------------------------------------ settings
+    def _patch_settings(self, **changes: Any) -> None:  # noqa: ANN401 - any setting
+        """Change settings and save them, as one step (no other change slips in between)."""
+        with self._lock:
+            self.settings = cfg.save({**self.settings, **changes})
+
+    def update_settings(self, patch: object) -> tuple[bool, str]:
+        """Apply a settings change from the UI (see `settings.apply_patch`).
+
+        Returns:
+            (True, "ok"), or (False, the message to show) when `patch` is not valid.
+        """
+        with self._lock:
+            new, error = cfg.apply_patch(self.settings, patch, running=self.running)
+            if error:
+                return False, error
+            capture_changed = new["capture"] != self.settings["capture"]
+            try:
+                self.settings = cfg.save(new)
+            except OSError:
+                log.exception("cannot save the settings")
+                return False, t("ui.save_failed")
+            i18n.set_language(self.settings["language"])
+            self._tune_hunter()
+        if capture_changed:
+            threading.Thread(target=self.restart_capture, daemon=True).start()
+        return True, "ok"
+
+    def _tune_hunter(self) -> None:
+        """Hand the settings that may change mid-hunt to the running hunter."""
+        s = self.settings
+        if self.hunter:
+            self.hunter.save_clip = s["save_clip"]
+            self.hunter.switch_capture = s["switch_capture"]
+            self.hunter.max_encounters = s["max_encounters"] or None
+            self.hunter.near_miss_at = cfg.near_miss_at(s)
+
+    # ------------------------------------------------------------------ window
+    def window_polled(self) -> None:
+        """A window asked for the state: it is still open."""
+        self.last_seen = time.monotonic()
+
+    def window_said_bye(self) -> None:
+        """A window said it is closing."""
+        self.bye_at = time.monotonic()
 
     # ------------------------------------------------------------------ capture
     def ensure_capture(self) -> bool:
-        with self.lock:
+        """Open the capture card if it is not open. False (see `cap_error`) if it cannot."""
+        with self._capture_lock:
             if self.cap and self.cap.alive:
                 return True
-            if not self.settings["capture"]:
+            device = self.settings["capture"]
+            if not device:
                 self.cap, self.cap_error = None, t("capture.choose")
                 return False
             try:
-                self.cap = Capture(self.settings["capture"]).start()
-                self.cap_error = None
-                return True
-            except Exception as e:  # noqa: BLE001
+                self.cap = Capture(device).start()
+            except Exception as e:  # noqa: BLE001 - ffmpeg/DirectShow can fail in many ways; the UI shows why
+                log.warning("capture card %r did not open: %s", device, e)
                 self.cap = None
                 self.cap_error = str(e)
                 return False
+            self.cap_error = None
+            return True
 
-    def restart_capture(self):
-        with self.lock:
+    def restart_capture(self) -> None:
+        with self._capture_lock:
             if self.cap:
-                self.cap.stop()
+                try:
+                    self.cap.stop()
+                except Exception:
+                    log.exception("the old capture did not stop cleanly")
             self.cap = None
         self.ensure_capture()
 
     # ------------------------------------------------------------------ controller check
-    def check_pad(self, fix: bool = False):
-        """Read-only check. With fix=True (only from the user's Comprobar / Iniciar), an ESP32 the
-        console no longer sees is restarted from the PC, which sends no input to the game."""
-        with self.pad_lock:
+    def check_pad(self, *, fix: bool = False) -> None:
+        """Check the controller, read-only.
+
+        With fix=True (only from the user's Comprobar / Iniciar), an ESP32 the console
+        no longer sees is restarted from the PC, which sends no input to the game.
+        """
+        with self._pad_lock:
             if self.running:
                 return
             self._close_manual()
             port = self.settings["port"]
-            self.pad = {"level": "checking", "key": "pad.checking_port", "kw": {"port": port},
-                        "text": t("pad.checking_port", port=port), "port": port, "time": None}
-            self.pad = probe_pad(port, fix)
+            self.pad = padcheck.checking(port)
+            self.pad = padcheck.probe_pad(port, fix=fix)
             if self.pad.get("reset"):
                 self.fresh_reset = True
             log.info("controller check: %s", self.pad["text"])
 
-    # ------------------------------------------------------------------ manual pad (design option 1)
-    MANUAL_KEYS = set(c.BUTTON_NAMES) | set(c.DPAD_NAMES)
+    def watch_pad(self) -> None:
+        """Re-check when the port setting changes, the port appears or disappears, or a hunt ends.
 
-    def _close_manual(self):
-        if self.manual:
+        Not on a timer: opening the port every few seconds is pointless. Never returns,
+        and one failed round does not end it.
+        """
+        last: tuple[str, bool] | None = None
+        while True:
+            try:
+                last = self._watch_step(last)
+            except Exception:
+                log.exception("controller watch failed")
+            time.sleep(WATCH_INTERVAL)
+
+    def _watch_step(self, last: tuple[str, bool] | None) -> tuple[str, bool] | None:
+        port = self.settings["port"]
+        key = (port, padcheck.port_listed(port))
+        self._release_idle_manual()
+        if self.running:
+            return None
+        if key != last:
+            self.check_pad()
+        return key
+
+    def _manual_idle(self) -> bool:
+        idle = time.monotonic() - self.manual_used > MANUAL_IDLE_CLOSE
+        return self.manual is not None and idle
+
+    def _release_idle_manual(self) -> None:
+        if self._manual_idle():
+            with self._pad_lock:
+                if self._manual_idle():
+                    self._close_manual()
+
+    # ------------------------------------------------------------------ manual pad
+    def _close_manual(self) -> None:
+        if self.manual is not None:
             try:
                 self.manual.close()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception:
+                log.warning("manual pad did not close cleanly", exc_info=True)
             self.manual = None
 
     def _manual_pad(self) -> c.Controller:
         if self.manual is None:
-            self.manual = c.Controller(self.settings["port"]).connect(ready_timeout=3)
+            self.manual = c.Controller(self.settings["port"]).connect(
+                ready_timeout=MANUAL_READY_TIMEOUT
+            )
         self.manual_used = time.monotonic()
         return self.manual
 
     def _screen(self, after: float = 0.0) -> str | None:
         """Classified newest frame captured after the monotonic time `after`."""
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + SCREEN_WAIT
         while time.monotonic() < deadline:
-            _, stamp, jpg = self.cap.latest_jpeg() if self.cap else (0, 0, None)
+            cap = self.cap
+            _, stamp, jpg = cap.latest_jpeg() if cap else (0, 0.0, None)
             if jpg and stamp > after:
-                img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
-                return str(classify(img))
-            time.sleep(0.03)
+                img = decode_half(jpg)
+                return str(classify(img)) if img is not None else None
+            time.sleep(SCREEN_POLL)
         return None
 
     def manual_press(self, key: str) -> tuple[bool, str]:
-        """One short press, or a shortcut (FLEE, CLOSE), from the manual pad. Hunt must be stopped."""
+        """One short press, or a shortcut (FLEE, CLOSE), from the manual pad.
+
+        The hunt must be stopped: the pad's port cannot be shared.
+        """
         if key not in self.MANUAL_KEYS and key not in ("FLEE", "CLOSE"):
             return False, t("manual.unknown_key")
-        with self.pad_lock:
+        with self._pad_lock:
             if self.running:
                 return False, t("manual.stop_first")
             try:
                 pad = self._manual_pad()
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001 - any failure to connect means "the Switch does not see it"
                 self._close_manual()
                 log.warning("manual pad connect failed: %s", e)
                 return False, t("manual.not_seen")
@@ -218,254 +315,309 @@ class App:
                 self.fresh_reset = False
                 note = " " + t("manual.first_press")
             try:
-                if key == "FLEE":
-                    ok, msg = self._flee(pad)
-                    return ok, msg
-                if key == "CLOSE":
-                    for _ in range(3):
-                        Hunter._press(pad, "B")
-                        time.sleep(0.5)
-                    return True, t("manual.sent_close") + note
-                Hunter._press(pad, key)
-                log.info("manual press %s", key)
-                return True, t("manual.sent", button=key) + note
-            except Exception as e:  # noqa: BLE001
+                return self._send_manual(pad, key, note)
+            except Exception as e:
                 self._close_manual()
                 log.exception("manual press failed")
                 return False, t("manual.error", error=e)
             finally:
                 self.manual_used = time.monotonic()
 
-    def resume(self) -> tuple[bool, str]:
-        """After a "check" stop the user judged not shiny: flee, wait for the map, hunt again."""
-        if self.running:
-            return False, t("start.already")
-        if self.last_stop and self.last_stop["kind"] == "shiny":
-            return False, t("resume.shiny")
-        ok, msg = self.manual_press("FLEE")
-        if not ok:
-            return False, msg
-        deadline = time.monotonic() + RESUME_WAIT
-        while (self._screen() or "") != "overworld":
-            if time.monotonic() > deadline:
-                return False, t("resume.no_map")
-            time.sleep(0.25)
-        return self.start()
+    def _send_manual(self, pad: c.Controller, key: str, note: str) -> tuple[bool, str]:
+        if key == "FLEE":
+            return self._flee(pad)
+        if key == "CLOSE":
+            for _ in range(CLOSE_PRESSES):
+                _press(pad, "B")
+                time.sleep(CLOSE_PAUSE)
+            return True, t("manual.sent_close") + note
+        _press(pad, key)
+        log.info("manual press %s", key)
+        return True, t("manual.sent", button=key) + note
 
     def _flee(self, pad: c.Controller) -> tuple[bool, str]:
         """Cursor to HUIR and A, checking the screen after every press (like the hunter does)."""
         if not (self.cap and self.cap.alive):
             return False, t("manual.flee_no_capture")
-        for _ in range(7):
+        for _ in range(FLEE_STEPS):
             s = self._screen() or ""
             if not s.startswith("battle_menu:"):
                 return False, t("manual.flee_no_menu")
             if s == "battle_menu:run":
-                Hunter._press(pad, "A")
+                _press(pad, "A")
                 log.info("manual flee: A on HUIR")
                 return True, t("manual.fleeing")
-            Hunter._press(pad, "UP" if s == "battle_menu:fight" else "DOWN")
-            time.sleep(0.35)        # let the cursor move before looking again
+            _press(pad, "UP" if s == "battle_menu:fight" else "DOWN")
+            time.sleep(FLEE_CURSOR_WAIT)
         return False, t("manual.flee_cursor")
 
-    def watch_pad(self):
-        """Re-check when the port setting changes, the port appears or disappears, or a hunt ends.
-        Not on a timer: opening the port every few seconds is pointless."""
-        last = None
-        while True:
-            port = self.settings["port"]
-            key = (port, port in {p.device for p in serial.tools.list_ports.comports()})
-            if self.manual and time.monotonic() - self.manual_used > 15:
-                with self.pad_lock:
-                    if self.manual and time.monotonic() - self.manual_used > 15:
-                        self._close_manual()
+    def resume(self) -> tuple[bool, str]:
+        """After a "check" stop the user judged not shiny: flee, wait for the map, hunt again."""
+        with self._hunt_lock:  # a second click waits here, then finds the hunt running
             if self.running:
-                last = None
-            elif key != last:
-                last = key
-                self.check_pad()
-            time.sleep(2)
-
-    @property
-    def running(self) -> bool:
-        return bool(self.thread and self.thread.is_alive())
+                return False, t("start.already")
+            if self.last_stop and self.last_stop["kind"] == "shiny":
+                return False, t("resume.shiny")
+            ok, msg = self.manual_press("FLEE")
+            if not ok:
+                return False, msg
+            deadline = time.monotonic() + RESUME_WAIT
+            while (self._screen() or "") != "overworld":
+                if time.monotonic() > deadline:
+                    return False, t("resume.no_map")
+                time.sleep(RESUME_POLL)
+            return self.start()
 
     # ------------------------------------------------------------------ hunt
+    @property
+    def running(self) -> bool:
+        thread = self.thread
+        return bool(thread and thread.is_alive())
+
+    @property
+    def awaiting_review(self) -> bool:
+        """A possible shiny (or an odd encounter) is on screen for the user to check."""
+        stop = self.last_stop
+        return bool(stop and stop["kind"] in REVIEW_STOP_KINDS)
+
     def start(self) -> tuple[bool, str]:
-        if self.running:
-            return False, t("start.already")
-        if not self.ensure_capture():
-            return False, t("start.capture_failed", error=self.cap_error)
+        """Start hunting. Only one hunt ever runs: a second call finds the first one."""
+        with self._hunt_lock:
+            if self.running:
+                return False, t("start.already")
+            if not self.ensure_capture() or self.cap is None:
+                return False, t("start.capture_failed", error=self.cap_error)
+            # A fresh check (restarts an ignored ESP32): a clear reason beats a crash.
+            self.check_pad(fix=True)
+            if self.pad["level"] != "ok":
+                return False, self.pad["text"]
+            with self._lock:
+                self.last_stop = None
+                self.session_times = []
+                self.profile = profiles.current(
+                    self.profile.id
+                )  # edits made while stopped
+            stop_evt = threading.Event()
+            hunter = self._new_hunter()
+            thread = threading.Thread(
+                target=self._run_hunt, args=(hunter, stop_evt, self.cap), daemon=True
+            )
+            self.stop_evt, self.hunter = stop_evt, hunter
+            with self._pad_lock:  # wait for a check in progress to let go of the port
+                self.thread = thread
+                thread.start()
+            self.alerts.started(
+                self.profile.name,
+                self.profile.encounters,
+                calibrated=bool(self.profile.timings),
+            )
+            return True, "ok"
+
+    def _new_hunter(self) -> Hunter:
         s = self.settings
-        self.check_pad(fix=True)        # fresh check (restarts an ignored ESP32): a clear reason beats a crash
-        if self.pad["level"] != "ok":
-            return False, self.pad["text"]
-        self.last_stop = None
-        self.session_times = []
-        self.stop_evt = threading.Event()
-        self.profile = profiles.current(self.profile.id)     # pick up edits made while stopped
-        self.hunter = Hunter(s["port"], self.profile, s["camp_slot"], self.on_event,
-                             max_encounters=s["max_encounters"] or None,
-                             save_clip=s["save_clip"], switch_capture=s["switch_capture"],
-                             near_miss_at=cfg.near_miss_at(s))
+        return Hunter(
+            s["port"],
+            self.profile,
+            s["camp_slot"],
+            self.on_event,
+            max_encounters=s["max_encounters"] or None,
+            save_clip=s["save_clip"],
+            switch_capture=s["switch_capture"],
+            near_miss_at=cfg.near_miss_at(s),
+        )
 
-        def run():
+    def _run_hunt(
+        self, hunter: Hunter, stop_evt: threading.Event, cap: Capture
+    ) -> None:
+        """Body of the hunt thread: a crash becomes a "stop" event, never a silent death.
+
+        Crashes during the hunt are reported by the hunter itself; what reaches this
+        handler failed before the hunt began (connecting to the controller).
+        """
+        try:
+            hunter.run(stop_evt, cap=cap)
+        except Exception as e:
+            log.exception("hunt crashed")
+            self.on_event(
+                "stop",
+                {
+                    "kind": "error",
+                    "reason": t("start.crashed", error=e),
+                    "clip": None,
+                    "snapshot": None,
+                },
+            )
+
+    def stop(self) -> None:
+        evt = self.stop_evt
+        if evt:
+            evt.set()
+
+    def shutdown(self, join_timeout: float = SHUTDOWN_JOIN) -> None:
+        """Stop the hunt and release the controller and the capture card (app exit)."""
+        self.stop()
+        thread = self.thread
+        if thread:
+            thread.join(join_timeout)
+        with self._pad_lock:
+            self._close_manual()
+        if self.cap:
             try:
-                self.hunter.run(self.stop_evt, cap=self.cap)
-            except Exception as e:  # noqa: BLE001
-                log.exception("hunt crashed")
-                self.on_event("stop", {"kind": "error", "reason": t("start.crashed", error=e), "clip": None,
-                                       "snapshot": None})
-
-        with self.pad_lock:             # wait for a check in progress to let go of the port
-            self.thread = threading.Thread(target=run, daemon=True)
-            self.thread.start()
-        notify.send(s["discord_webhook"], t("discord.started_title"),
-                    t("discord.started_text", name=self.profile.name, n=self.profile.encounters)
-                    + ("" if self.profile.timings else " " + t("discord.calibrate_first")))
-        return True, "ok"
+                self.cap.stop()
+            except Exception:
+                log.exception("the capture did not stop cleanly")
 
     # ------------------------------------------------------------------ profiles
-    def profile_list(self) -> list[dict]:
+    def profile_list(self) -> list[profiles.ProfileSummary]:
         return [p.summary() for p in profiles.all_profiles()]
 
     def select_profile(self, profile_id: str) -> tuple[bool, str]:
-        if self.running:
-            return False, t("profile.stop_first_switch")
-        try:
-            self.profile = profiles.Profile.load(profile_id)
-        except (ValueError, OSError, TypeError):
-            return False, t("profile.missing")
-        self.settings = cfg.save({**self.settings, "profile": self.profile.id})
-        return True, "ok"
+        with self._hunt_lock:
+            if self.running:
+                return False, t("profile.stop_first_switch")
+            try:
+                self.profile = profiles.Profile.load(profile_id)
+            except (ValueError, OSError, TypeError):
+                return False, t("profile.missing")
+            self._patch_settings(profile=self.profile.id)
+            return True, "ok"
 
     def new_profile(self, name: str, target: str) -> tuple[bool, str]:
-        if self.running:
-            return False, t("profile.stop_first_create")
-        old = self.profile
-        prof = profiles.create(name, target)
-        ok, msg = self.select_profile(prof.id)
-        if ok and old.id != prof.id and old.unused:
-            old.path.unlink(missing_ok=True)    # the placeholder of a fresh install, never hunted with
-        return ok, msg
+        with self._hunt_lock:
+            if self.running:
+                return False, t("profile.stop_first_create")
+            old = self.profile
+            prof = profiles.create(name, target)
+            ok, msg = self.select_profile(prof.id)
+            if ok and old.id != prof.id and old.unused:
+                # the placeholder of a fresh install, never hunted with
+                old.path.unlink(missing_ok=True)
+            return ok, msg
 
     def recalibrate(self) -> tuple[bool, str]:
         """Forget the profile's timings: the next 5 normal encounters measure them again."""
-        if self.running:
-            return False, t("profile.stop_first_recalibrate")
-        self.profile.timings = None
-        self.profile.calibrated = None
-        self.profile.save()
-        log.info("profile %s: calibration cleared", self.profile.id)
-        return True, "ok"
+        with self._hunt_lock:
+            if self.running:
+                return False, t("profile.stop_first_recalibrate")
+            self.profile.timings = None
+            self.profile.calibrated = None
+            self.profile.save()
+            log.info("profile %s: calibration cleared", self.profile.id)
+            return True, "ok"
 
-    def stop(self):
-        if self.stop_evt:
-            self.stop_evt.set()
+    # ------------------------------------------------------------------ events from the hunt
+    def on_event(self, kind: str, data: dict[str, Any]) -> None:
+        """Handle an event of the hunt thread. A failure here is logged, never raised."""
+        handlers: dict[str, Callable[[dict[str, Any]], None]] = {
+            "status": self._on_status,
+            "calibrated": self._on_calibrated,
+            "encounter": self._on_encounter,
+            "stop": self._on_stop,
+        }
+        handler = handlers.get(kind)
+        if handler is None:
+            return
+        try:
+            handler(data)
+        except Exception:
+            log.exception("handling the %r event failed", kind)
 
-    def on_event(self, kind, data):
-        s = self.settings
-        if kind == "status":
-            self.status = {"phase": data["phase"], "state": data["state"],
-                           "calibration": data.get("calibration")}
-        elif kind == "calibrated":
-            notify.send(s["discord_webhook"], t("discord.calibrated_title"),
-                        t("discord.calibrated_text", name=self.profile.name))
-        elif kind == "encounter":
-            r = data["result"]
-            now = time.time()
-            self.session_times.append(now)
-            rec = {"n": data["n"], "profile": self.profile.id, "time": dt.datetime.now().strftime("%H:%M:%S"),
-                   "date": dt.date.today().isoformat(), "flee": r.flee,
-                   "sparkle": round(r.max_sparkle, 2), "pa_alpha": round(r.verdict.alpha, 2),
-                   "gap": round(r.timings["gap"], 3) if "gap" in r.timings else None,
-                   "reasons": r.reasons}
-            if data.get("clip"):
-                rec["clip"] = data["clip"]
-            self.encounters.append(rec)
-            DATA.mkdir(parents=True, exist_ok=True)
-            with HISTORY.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            every = s.get("discord_every") or 0
-            if r.flee and every and data["n"] % every == 0:
-                notify.send(s["discord_webhook"], t("discord.count_title", n=data["n"]),
-                            t("discord.count_text", rate=self.rate_text()))
-        elif kind == "stop":
-            self.last_stop = {"kind": data["kind"], "reason": data["reason"], "clip": data["clip"],
-                              "recalibrate": bool(data.get("recalibrate")),
-                              "time": dt.datetime.now().strftime("%H:%M:%S")}
-            total = self.profile.encounters
-            snap = data.get("snapshot")
-            small = None
-            if snap:
-                img = cv2.imdecode(np.frombuffer(snap, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
-                ok, buf = (cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85]) if img is not None
-                           else (False, None))
-                small = buf.tobytes() if ok else None
-            k = data["kind"]
-            if k == "shiny":
-                notify.send(s["discord_webhook"], t("discord.shiny_title"),
-                            t("discord.shiny_text", reason=data["reason"], total=total),
-                            "shiny", small, mention=True, video=data["clip"])
-            elif k == "check":
-                notify.send(s["discord_webhook"], t("discord.check_title"),
-                            t("discord.check_text", reason=data["reason"], total=total), "check", small, mention=True,
-                            video=data["clip"])
-            elif k == "error":
-                notify.send(s["discord_webhook"], t("discord.error_title"),
-                            t("discord.error_text", reason=data["reason"], total=total), "error", small,
-                            video=data["clip"])
-            else:
-                notify.send(s["discord_webhook"], t("discord.stopped_title"),
-                            t("discord.stopped_text", reason=data["reason"], total=total), "user")
-            if s["beep"] and k in ("shiny", "check"):
-                threading.Thread(target=beep, daemon=True).start()
+    def _on_status(self, data: dict[str, Any]) -> None:
+        self.status = {
+            "phase": data["phase"],
+            "state": data["state"],
+            "calibration": data.get("calibration"),
+        }
 
+    def _on_calibrated(self, data: dict[str, Any]) -> None:  # noqa: ARG002 - one signature per event
+        self.alerts.calibrated(self.profile.name)
+
+    def _on_encounter(self, data: dict[str, Any]) -> None:
+        result = data["result"]
+        with self._lock:
+            self.session_times.append(time.time())
+        rec = make_record(data["n"], self.profile.id, result, data.get("clip"))
+        self.history.append(rec)
+        every = self.settings["discord_every"]
+        if result.flee and every and data["n"] % every == 0:
+            self.alerts.progress(data["n"], self.rate_text())
+
+    def _on_stop(self, data: dict[str, Any]) -> None:
+        kind = data["kind"]
+        self.last_stop = {
+            "kind": kind,
+            "reason": data["reason"],
+            "clip": data["clip"],
+            "recalibrate": bool(data.get("recalibrate")),
+            "time": dt.datetime.now().strftime("%H:%M:%S"),
+        }
+        if self.settings["beep"] and kind in ("shiny", "check"):
+            threading.Thread(target=beep, daemon=True).start()
+        self.alerts.stopped(
+            kind,
+            data["reason"],
+            self.profile.encounters,
+            data.get("snapshot"),
+            data["clip"],
+        )
+
+    # ------------------------------------------------------------------ API views
     def rate_text(self) -> str:
-        t = self.session_times
-        if len(t) < 2:
-            return "—"
-        cycle = statistics.median(b - a for a, b in zip(t, t[1:], strict=False))
+        """Median seconds per encounter this session, in the active language ("—" if unknown)."""
+        with self._lock:
+            times = list(self.session_times)
+        if len(times) < 2:
+            return RATE_UNKNOWN
+        cycle = statistics.median(b - a for a, b in itertools.pairwise(times))
         text = f"{cycle:.1f}"
         return (text.replace(".", ",") if language() == "es" else text) + " s"
 
-    # ------------------------------------------------------------------ API views
-    def state(self) -> dict:
+    def recent(self) -> list[EncounterRecord]:
+        """The latest encounters, newest first."""
+        return self.history.recent(RECENT_SHOWN)
+
+    def state(self) -> dict[str, Any]:
+        """Everything the UI shows, as the JSON of /api/state (never the webhook)."""
         s = self.settings
-        ports = {p.device for p in serial.tools.list_ports.comports()}
-        wh = s.get("discord_webhook") or ""
+        running = self.running
+        status = self.status
+        webhook = s["discord_webhook"]
+        pad = self.pad
         return {
-            "running": self.running,
-            "phase": self.status["phase"] if self.running else None,
-            "screen": self.status["state"] if self.running else None,
+            "running": running,
+            "phase": status["phase"] if running else None,
+            "screen": status["state"] if running else None,
             "encounters": self.profile.encounters,
             "profile": self.profile.summary(),
-            "calibration": self.status["calibration"] if self.running else None,
+            "calibration": status["calibration"] if running else None,
             "session": len(self.session_times),
             "rate": self.rate_text(),
             "last_stop": self.last_stop,
-            "controller_ok": s["port"] in ports,
-            "pad": ({"level": "ok", "text": t("pad.in_use", port=s["port"]), "port": s["port"]}
-                    if self.running else {**self.pad, "text": t(self.pad["key"], **self.pad["kw"])}),
+            "controller_ok": padcheck.port_listed(s["port"]),
+            "pad": (
+                {
+                    "level": "ok",
+                    "text": t("pad.in_use", port=s["port"]),
+                    "port": s["port"],
+                }
+                if running
+                else {**pad, "text": t(pad["key"], **pad["kw"])}
+            ),
             "capture_ok": bool(self.cap and self.cap.alive),
             "capture_error": self.cap_error,
-            "recent": list(self.encounters)[-12:][::-1],
-            "settings": {**{k: v for k, v in s.items() if k != "discord_webhook"},
-                         "discord_set": bool(wh), "discord_hint": ("…" + wh[-6:]) if wh else ""},
+            "recent": self.recent(),
+            "settings": {
+                **{k: v for k, v in s.items() if k != "discord_webhook"},
+                "discord_set": bool(webhook),
+                "discord_hint": ("…" + webhook[-6:]) if webhook else "",
+            },
             "lan_url": f"http://{lan_ip()}:{self.http_port}" if s["lan"] else None,
         }
 
-    def frame_jpeg(self, width=960) -> bytes | None:
+    def frame_jpeg(self, width: int = VIEW_WIDTH) -> bytes | None:
+        """The newest frame as a JPEG for the browser, or None without video."""
         cap = self.cap
         if not cap or not cap.alive:
             return None
         jpg = cap.latest_jpeg()[2]
-        if not jpg:
-            return None
-        img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
-        if img is None:
-            return None
-        if img.shape[1] != width:
-            img = cv2.resize(img, (width, width * 9 // 16), interpolation=cv2.INTER_AREA)
-        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])
-        return buf.tobytes() if ok else None
+        return view_frame(jpg, width) if jpg else None

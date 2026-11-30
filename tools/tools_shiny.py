@@ -12,12 +12,9 @@ import argparse
 import pathlib
 import statistics
 import subprocess
-import sys
 
 import cv2
 import numpy as np
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
 
 from sojhunter.hunt import encounter as enc
 from sojhunter.hunt.profiles import Calibration
@@ -25,14 +22,22 @@ from sojhunter.vision import detectors as d
 from sojhunter.vision import shiny
 
 
-def frames(path, fps, w, h, start=None, dur=None):
+def frames(path, fps, w, h, *, start=None, dur=None):
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "quiet"]
     if start is not None:
         cmd += ["-ss", f"{start:.3f}"]
     cmd += ["-i", str(path)]
     if dur is not None:
         cmd += ["-t", f"{dur:.3f}"]
-    cmd += ["-vf", f"fps={fps},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
+    cmd += [
+        "-vf",
+        f"fps={fps},scale={w}:{h}",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "bgr24",
+        "pipe:1",
+    ]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     size = w * h * 3
     i = 0
@@ -51,7 +56,11 @@ def find_battle_starts(path):
     for t, img in frames(path, 60, 960, 540):
         if d.is_black(img):
             prev_black_t = t
-        elif d.is_white(img) and t - prev_black_t < 3.0 and (not starts or t - starts[-1] > 10):
+        elif (
+            d.is_white(img)
+            and t - prev_black_t < 3.0
+            and (not starts or t - starts[-1] > 10)
+        ):
             starts.append(t)
     return starts
 
@@ -83,14 +92,24 @@ def main():
             if problem:
                 print("   calibration:", problem)
         if r.best_sparkle_t is not None:
-            for t, img in frames(args.video, 60, 1920, 1080, start=r.best_sparkle_t, dur=0.02):
+            for t, img in frames(
+                args.video, 60, 1920, 1080, start=r.best_sparkle_t, dur=0.02
+            ):
                 s = shiny.sparkles(img)
                 out = img.copy()
-                colors = {"balls": (0, 255, 0), "stars": (255, 0, 0), "squares": (255, 0, 255), "lines": (0, 255, 255)}
+                colors = {
+                    "balls": (0, 255, 0),
+                    "stars": (255, 0, 0),
+                    "squares": (255, 0, 255),
+                    "lines": (0, 255, 255),
+                }
                 for k, c in colors.items():
                     for x, y, w, h in getattr(s, k):
                         cv2.rectangle(out, (x, y), (x + w, y + h), c, 3)
-                cv2.imwrite(str(dump / f"enc{n:02d}_{t:07.2f}s_{s.alpha:.1f}.jpg"), cv2.resize(out, (960, 540)))
+                cv2.imwrite(
+                    str(dump / f"enc{n:02d}_{t:07.2f}s_{s.alpha:.1f}.jpg"),
+                    cv2.resize(out, (960, 540)),
+                )
                 break
     if allt:
         print("\ninterval      mean    min    max")

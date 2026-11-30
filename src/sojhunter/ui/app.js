@@ -18,7 +18,9 @@ async function loadI18n() {
     const d = await r.json();
     STRINGS = d.strings || {};
     LANG = d.lang || LANG;
-  } catch (e) { /* keep the Spanish text of the page */ }
+  } catch (e) {
+    console.warn("could not load the texts, keeping the Spanish ones:", e);
+  }
   document.documentElement.lang = LANG;
   document.querySelectorAll(".lang button").forEach((b) => b.classList.toggle("on", b.dataset.lang === LANG));
   if (!Object.keys(STRINGS).length) return;
@@ -40,9 +42,10 @@ async function api(path, body) {
   try {
     const r = await fetch(path, opts);
     let data = {};
-    try { data = await r.json(); } catch (e) { /* empty */ }
-    return { ok: r.ok, ...data };
+    try { data = await r.json(); } catch (e) { /* no JSON body: the status says it all */ }
+    return { ...data, ok: r.ok };  // the HTTP status wins over any "ok" in the body
   } catch (e) {
+    console.warn("request failed:", path, e);
     return { ok: false, message: T("ui.offline") };
   }
 }
@@ -318,7 +321,9 @@ async function openHuntMenu(open) {
   let data = { profiles: [], current: "" };
   try {
     data = await (await fetch("/api/profiles", { cache: "no-store" })).json();
-  } catch (e) { /* offline */ }
+  } catch (e) {
+    console.warn("could not load the hunts:", e);
+  }
   menu.replaceChildren(...data.profiles.map((p) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -461,7 +466,9 @@ async function loadOptions() {
     setSelect("setupPort", cfg.port, ports);
     setSelect("capture", cfg.capture, caps);
     setSelect("setupCapture", cfg.capture, caps);
-  } catch (e) { /* server restarting */ }
+  } catch (e) {
+    console.warn("could not load the options:", e);
+  }
 }
 
 // ---------------------------------------------------------------- shiny odds
@@ -704,12 +711,12 @@ $("testDiscord").addEventListener("click", async () => {
   m.textContent = r.ok ? T("ui.discord_ok") : T("ui.discord_fail", { message: r.message || T("ui.no_answer") });
 });
 
+// Where the error of a failed save is shown; settings without a place of their own use controlMsg.
+const SETTING_MSG = { discord_webhook: "discordMsg", near_miss_at: "nearMsg" };
+
 async function saveSetting(name, value) {
   const r = await api("/api/settings", { [name]: value });
-  if (!r.ok && name === "discord_webhook") {
-    $("discordMsg").className = "hint error";
-    $("discordMsg").textContent = r.message || T("ui.save_failed");
-  }
+  if (!r.ok) say(SETTING_MSG[name] || "controlMsg", r.message || T("ui.save_failed"), "error");
   return r;
 }
 
@@ -770,7 +777,10 @@ async function loadNear() {
     const d = await r.json();
     nearClips = d.clips || [];
     nearKeep = d.keep || nearKeep;
-  } catch (e) { return; }
+  } catch (e) {
+    console.warn("could not load the near-miss clips:", e);
+    return;
+  }
   renderNear();
 }
 
@@ -871,17 +881,46 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------------------------------------------------------------- loop
-async function poll() {
+const POLL_MS = 1000;
+
+async function pollOnce() {
   try {
     const r = await fetch("/api/state", { cache: "no-store" });
     render(await r.json());
   } catch (e) {
+    console.warn("could not read the state:", e);
     $("phase").textContent = T("ui.offline");
+  }
+}
+
+// One request at a time: a poll asked for while one is in flight runs right after it.
+let pollPromise = null;
+let pollAgain = false;
+function poll() {
+  if (pollPromise) {
+    pollAgain = true;
+    return pollPromise;
+  }
+  pollPromise = (async () => {
+    do {
+      pollAgain = false;
+      await pollOnce();
+    } while (pollAgain);
+  })().finally(() => { pollPromise = null; });
+  return pollPromise;
+}
+
+async function pollLoop() {
+  try {
+    await poll();
+  } finally {
+    setTimeout(pollLoop, POLL_MS);
   }
 }
 
 // Closing the window lets the app finish (it stops a running hunt safely).
 window.addEventListener("pagehide", () => navigator.sendBeacon("/api/bye"));
 
+// The poll loop starts on its own, so a slow or failed start-up step never stops it.
 loadI18n().then(poll).then(loadOptions).then(loadNear);
-setInterval(poll, 1000);
+setTimeout(pollLoop, POLL_MS);
