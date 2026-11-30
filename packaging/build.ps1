@@ -62,7 +62,7 @@ if ($DownloadFFmpeg) {
 
 # ---- launcher and docs
 Copy-Item "packaging\Swords of Justice Hunter (log).cmd" $app
-foreach ($doc in "LICENSE", "NOTICE.md", "README.md") {
+foreach ($doc in "LICENSE", "NOTICE.md", "README.md", "README.es.md") {
     if (Test-Path $doc) { Copy-Item $doc $app }
 }
 
