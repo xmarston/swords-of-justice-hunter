@@ -6,16 +6,10 @@ capture card (data/settings.json).
     python test_buttons.py
 """
 
-import pathlib
-import sys
 import time
 
 import cv2
 import numpy as np
-
-sys.path.insert(
-    0, str(pathlib.Path(__file__).resolve().parents[1] / "src")
-)  # run from a checkout
 
 from sojhunter import settings
 from sojhunter.device import controller as c

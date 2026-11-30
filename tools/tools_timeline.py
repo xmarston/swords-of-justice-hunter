@@ -7,14 +7,9 @@ Run the screen-state classifier over a recording and print a compact timeline.
 import argparse
 import pathlib
 import subprocess
-import sys
 
 import cv2
 import numpy as np
-
-sys.path.insert(
-    0, str(pathlib.Path(__file__).resolve().parents[1] / "src")
-)  # run from a checkout
 
 from sojhunter.vision.detectors import classify
 

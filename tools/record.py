@@ -25,6 +25,10 @@ import subprocess
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import cv2
+import numpy as np
 
 OUT_DIR = pathlib.Path.cwd() / "recordings"
 
@@ -86,8 +90,6 @@ def read_jpegs(stream, latest: LatestFrame):
 
 
 def serve_preview(latest: LatestFrame, port: int):
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -121,7 +123,7 @@ def serve_preview(latest: LatestFrame, port: int):
                 self.end_headers()
                 self.wfile.write(PAGE)
 
-    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)  # noqa: S104 - the preview is meant for a phone on the LAN
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
@@ -132,7 +134,7 @@ def lan_ip():
     try:
         s.connect(("10.255.255.255", 1))  # picks the LAN route; nothing is sent
         return s.getsockname()[0]
-    except Exception:
+    except OSError:
         return "127.0.0.1"
     finally:
         s.close()
@@ -235,7 +237,7 @@ def main():
         try:  # 'q' lets ffmpeg finalize the file.
             proc.stdin.write(b"q")
             proc.stdin.flush()
-        except Exception:
+        except (OSError, ValueError):  # stdin already closed
             proc.send_signal(
                 signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT
             )
@@ -247,9 +249,6 @@ def main():
     t0 = time.time()
     window = None
     if not args.no_window:
-        import cv2
-        import numpy as np
-
         window = "Captura (q o Esc para parar)"
         cv2.namedWindow(window, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(window, 960, 540)

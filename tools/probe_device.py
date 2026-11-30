@@ -7,13 +7,7 @@ Sends no button presses and does not change the controller mode or pairing.
 
 import argparse
 import logging
-import pathlib
-import sys
 import time
-
-sys.path.insert(
-    0, str(pathlib.Path(__file__).resolve().parents[1] / "src")
-)  # run from a checkout
 
 from sojhunter import settings
 from sojhunter.device.pabotbase import CONTROLLER_NAMES, PABotBase

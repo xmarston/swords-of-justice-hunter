@@ -12,14 +12,9 @@ import argparse
 import pathlib
 import statistics
 import subprocess
-import sys
 
 import cv2
 import numpy as np
-
-sys.path.insert(
-    0, str(pathlib.Path(__file__).resolve().parents[1] / "src")
-)  # run from a checkout
 
 from sojhunter.hunt import encounter as enc
 from sojhunter.hunt.profiles import Calibration
@@ -27,7 +22,7 @@ from sojhunter.vision import detectors as d
 from sojhunter.vision import shiny
 
 
-def frames(path, fps, w, h, start=None, dur=None):
+def frames(path, fps, w, h, *, start=None, dur=None):
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "quiet"]
     if start is not None:
         cmd += ["-ss", f"{start:.3f}"]
