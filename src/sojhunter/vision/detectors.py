@@ -166,6 +166,45 @@ def battle_menu_cursor(img: Image) -> str | None:
     return None
 
 
+# The ball list X opens in battle: a black header (ball icon, name, count) over a white
+# panel, bottom right, with a black "Use" pill. It covers the command pills, and with a
+# dark background behind the panel they can still read as a battle menu, so classify()
+# looks for this list first. Measured on a catch recording (black 1-2, white 253+).
+BALL_LIST_BLACK = (
+    (0.69, 0.627, 0.03, 0.008),  # header, above the ball's name
+    (0.90, 0.627, 0.03, 0.008),
+    (0.84, 0.85, 0.02, 0.02),  # the "Use" pill
+)
+BALL_LIST_WHITE = ((0.60, 0.70, 0.02, 0.03), (0.93, 0.80, 0.03, 0.03))
+PANEL_BLACK_MAX = 60  # mean B+G+R
+PANEL_WHITE_MIN = 220  # every channel
+PANEL_STD_MAX = 25
+# Top half of the selected ball's icon, left of its name. The Master Ball's is purple,
+# measured (175, 51, 161) BGR; Poké (86, 141, 199), Great (168, 119, 109) and
+# Ultra Ball (115, 160, 161) are nowhere near.
+BALL_ICON = (0.657, 0.638, 0.016, 0.012)
+MASTER_BR_MIN = 120  # blue and red both high...
+MASTER_G_RATIO = 0.5  # ...and green well below both
+
+
+def ball_list(img: Image) -> str | None:
+    """The battle ball list, or None when it isn't on screen.
+
+    "master" if the Master Ball is selected, "other" for any other ball.
+    """
+    for box in BALL_LIST_BLACK:
+        mean, std = stats(img, box)
+        if mean.sum() > PANEL_BLACK_MAX or std > PANEL_STD_MAX:
+            return None
+    for box in BALL_LIST_WHITE:
+        mean, std = stats(img, box)
+        if mean.min() < PANEL_WHITE_MIN or std > PANEL_STD_MAX:
+            return None
+    b, g, r = stats(img, BALL_ICON)[0]
+    purple = min(b, r) > MASTER_BR_MIN and g < MASTER_G_RATIO * min(b, r)
+    return "master" if purple else "other"
+
+
 def _is_grey(mean: Colour, std: float, max_sum: float, max_std: float) -> bool:
     """PA's is_grey(): dark enough, flat enough, and (if bright enough to tell) colourless."""
     total = mean.sum()
@@ -252,6 +291,9 @@ def classify(img: Image) -> State:  # noqa: PLR0911 - one return per screen, in 
     cur = xmenu_cursor(img)
     if cur:
         return State("xmenu", cur)
+    cur = ball_list(img)
+    if cur:
+        return State("ball_list", cur)
     cur = battle_menu_cursor(img)
     if cur:
         return State("battle_menu", cur)

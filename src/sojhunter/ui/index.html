@@ -351,21 +351,22 @@
   <div class="catch-body">
     <div class="catch-view">
       <h2 id="catchTitle" data-i18n="catch.title">Capturar el Pokémon</h2>
-      <img id="catchLive" alt="Imagen en directo de la capturadora" data-i18n-alt="ui.live">
+      <div class="catch-live"><img id="catchLive" alt="Imagen en directo de la capturadora" data-i18n-alt="ui.live"><span id="catchBall" class="catch-ball" hidden data-i18n="catch.master_badge">Master Ball seleccionada</span></div>
       <p class="hint" data-i18n="catch.live_note">La imagen en directo. Todo lo que pulsa la app se ve aquí.</p>
     </div>
     <div class="catch-side">
       <ol class="catch-steps">
         <li id="catchStep1" class="catch-step"><span class="catch-mark">1</span><div><strong data-i18n="catch.step1_title">Abrir las Poké Balls</strong><span data-i18n="catch.step1_text">Pulsa X en el menú de combate.</span></div></li>
-        <li id="catchStep2" class="catch-step"><span class="catch-mark">2</span><div><strong data-i18n="catch.step2_title">Elegir la Master Ball</strong><span data-i18n="catch.step2_text">Pasa de ball en ball con ◀ ▶ mirando la imagen hasta que esté la Master Ball.</span></div></li>
-        <li id="catchStep3" class="catch-step"><span class="catch-mark">3</span><div><strong data-i18n="catch.step3_title">Lanzar</strong><span data-i18n="catch.step3_text">Con la Master Ball elegida, pulsa Lanzar: te pido confirmación antes de pulsar A.</span></div></li>
+        <li id="catchStep2" class="catch-step"><span class="catch-mark">2</span><div><strong data-i18n="catch.step2_title">Buscar la Master Ball</strong><span data-i18n="catch.step2_text">La app pasa de ball en ball (▶) hasta reconocer la Master Ball por su color. Si no la encuentra tras una vuelta, para y te lo dice. Con ◀ ▶ eliges otra a mano.</span></div></li>
+        <li id="catchStep3" class="catch-step"><span class="catch-mark">3</span><div><strong data-i18n="catch.step3_title">Lanzar</strong><span data-i18n="catch.step3_text">Espera tu confirmación y pulsa A.</span></div></li>
       </ol>
       <div class="grow"></div>
       <button id="catchOpen" class="btn warn" type="button" data-i18n="catch.open_btn">Abrir las Poké Balls (X)</button>
+      <button id="catchFind" class="btn warn" type="button" hidden data-i18n="catch.find_btn">Buscar la Master Ball</button>
       <div id="catchPick" class="row" hidden>
         <button id="catchLeft" class="btn small icon" type="button" aria-label="Ball anterior (◀)" data-i18n-aria-label="catch.prev">◀</button>
         <button id="catchRight" class="btn small icon" type="button" aria-label="Ball siguiente (▶)" data-i18n-aria-label="catch.next">▶</button>
-        <button id="catchThrow" class="btn warn grow" type="button" data-i18n="catch.throw_btn">Lanzar la ball elegida (A)</button>
+        <button id="catchThrow" class="btn warn grow" type="button" data-i18n="catch.throw_btn">Lanzar (A)</button>
       </div>
       <p id="catchDone" class="hint good" hidden data-i18n="catch.done">Lanzada. Mira la imagen: si sale «¡Capturado!», enhorabuena.</p>
       <p id="catchMsg" class="hint" hidden></p>

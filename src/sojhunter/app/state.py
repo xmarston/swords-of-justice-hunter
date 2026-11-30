@@ -68,16 +68,20 @@ LAN_PROBE = (
 )  # nothing is sent: it only picks the outgoing interface
 RATE_UNKNOWN = "—"  # rate text while fewer than two encounters have been timed
 ASLEEP_PROBE_EVERY = 60.0  # seconds between console checks while a shiny waits
-# Catching from the app (design option 2): X opens the Poké Balls, LEFT/RIGHT pick one,
-# A throws it, B closes the list. Each press is checked against the screen first.
+# Catching from the app (design option 2): X opens the Poké Balls, "find" steps RIGHT
+# until the Master Ball is selected (LEFT/RIGHT by hand too), A throws it, B closes the
+# list. Each press is checked against the screen first.
 CATCH_KEYS = {
     "open": "X",
+    "find": "RIGHT",
     "left": "LEFT",
     "right": "RIGHT",
     "throw": "A",
     "cancel": "B",
 }
 CATCH_SETTLE = 0.8  # seconds for the screen to change after a catch press
+FIND_SETTLE = 0.5  # seconds per ball while looking for the Master Ball
+FIND_MAX = 27  # Sword/Shield has 27 kinds of ball: one full turn of the list
 CATCH_FRAMES = DATA / "debug" / "catch"  # what each press led to, to teach it the balls
 CATCH_FRAMES_KEPT = 60
 
@@ -157,6 +161,7 @@ class App:
         self.asleep_alerted = False  # the console-asleep alert went out for this stop
         self.asleep_probe_at = 0.0
         self.catch_phase: str | None = None  # None (battle menu), "balls" or "thrown"
+        self.catch_ball: str | None = None  # last ball seen selected: "master"/"other"
         # The checker only runs when started (see main); tests never reach GitHub.
         self.updates = UpdateChecker(lambda: self.settings["check_updates"])
 
@@ -436,12 +441,22 @@ class App:
                 return False, t("catch.no_stop")
             if not (self.cap and self.cap.alive):
                 return False, t("catch.no_capture")
-            refused = self._catch_refusal(action, self._screen() or "")
-            if refused:
-                return refused
+            screen = self._catch_screen()
+            answer = self._catch_refusal(action, screen)
+            if action == "find" and screen == "ball_list:master":
+                answer = True, t("catch.found")  # already picked: nothing to press
+            if answer:
+                return answer
             return self._with_manual_pad(
                 lambda pad, note: self._catch_press(pad, action, key, note)
             )
+
+    def _catch_screen(self, after: float = 0.0) -> str:
+        """The classified screen ("" if unreadable), noting which ball is selected."""
+        screen = self._screen(after) or ""
+        on_list = screen.startswith("ball_list:")
+        self.catch_ball = screen.removeprefix("ball_list:") if on_list else None
+        return screen
 
     def _catch_refusal(self, action: str, screen: str) -> tuple[bool, str] | None:
         """Why `action` must not be pressed on `screen`, or None when it is safe."""
@@ -452,18 +467,23 @@ class App:
             return False, t("catch.open_first")
         if not screen:  # no fresh frame, or one that can't be read: never press blind
             return False, t("catch.no_picture")
-        if screen == "overworld":
+        if (
+            screen == "overworld" or on_menu
+        ):  # battle over, or the list closed by itself
             self.catch_phase = None
-            return False, t("catch.battle_over")
-        if on_menu:  # the list closed by itself (or never opened)
-            self.catch_phase = None
-            return False, t("catch.list_closed")
+            over = screen == "overworld"
+            return False, t("catch.battle_over") if over else t("catch.list_closed")
+        if not screen.startswith("ball_list:"):  # something else is on screen
+            return False, t("catch.no_list")
         return None
 
     def _catch_press(
         self, pad: c.Controller, action: str, key: str, note: str
     ) -> tuple[bool, str]:
-        ok, message = self._catch_result(pad, action, key)
+        if action == "find":
+            ok, message = self._find_master(pad)
+        else:
+            ok, message = self._catch_result(pad, action, key)
         return ok, message + note
 
     def _catch_result(
@@ -472,11 +492,10 @@ class App:
         _press(pad, key)
         log.info("catch: %s (%s)", action, key)
         time.sleep(CATCH_SETTLE)
-        after = time.monotonic()
-        screen = self._screen(after) or ""
+        screen = self._catch_screen(time.monotonic())
         self._keep_catch_frame(action)
         if action == "open":
-            if screen.startswith("battle_menu:"):
+            if not screen.startswith("ball_list:"):
                 return False, t("catch.not_opened")
             self.catch_phase = "balls"
             return True, t("catch.opened")
@@ -487,6 +506,24 @@ class App:
             self.catch_phase = None
             return True, t("catch.cancelled")
         return True, t("manual.sent", button=key)
+
+    def _find_master(self, pad: c.Controller) -> tuple[bool, str]:
+        """Step RIGHT through the ball list until the Master Ball is selected."""
+        for step in range(1, FIND_MAX + 1):
+            _press(pad, "RIGHT")
+            time.sleep(FIND_SETTLE)
+            screen = self._catch_screen(time.monotonic())
+            if screen == "ball_list:master":
+                log.info("catch: Master Ball found after %d presses", step)
+                self._keep_catch_frame("found")
+                return True, t("catch.found")
+            if not screen.startswith("ball_list:"):  # never press on blind
+                self._keep_catch_frame("lost")
+                if screen.startswith("battle_menu:"):
+                    self.catch_phase = None
+                return False, t("catch.lost_list")
+        log.info("catch: no Master Ball after %d presses", FIND_MAX)
+        return False, t("catch.no_master")
 
     def _keep_catch_frame(self, action: str) -> None:
         """Save the frame a catch press led to (the ball list), to learn its look later."""
@@ -790,6 +827,7 @@ class App:
             "lan_url": f"http://{lan_ip()}:{self.http_port}" if s["lan"] else None,
             "update": self.updates.latest if s["check_updates"] else None,
             "catch": self.catch_phase,
+            "catch_ball": self.catch_ball if self.catch_phase == "balls" else None,
         }
 
     def frame_jpeg(self, width: int = VIEW_WIDTH) -> bytes | None:
