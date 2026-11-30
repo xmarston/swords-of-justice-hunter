@@ -1,5 +1,4 @@
-"""
-Screen-state detectors for Pokémon Sword/Shield (any 16:9 capture, any game language).
+"""Screen-state detectors for Pokémon Sword/Shield (any 16:9 capture, any game language).
 
 All regions are fractions of the frame (x, y, w, h), so any 16:9 resolution works.
 Each detector looks at a few small patches and simple colour statistics; nothing
@@ -159,7 +158,8 @@ def battle_dialog(img) -> bool:
 # corner is only drawn while walking around.
 def overworld(img) -> bool:
     """Relative to the tile's brightness, so it also works when the Switch dims the screen
-    (measured: tile 252 normal, 77 dimmed; the blue icon scales the same way)."""
+    (measured: tile 252 normal, 77 dimmed; the blue icon scales the same way).
+    """
     white, sw = stats(img, (0.0031, 0.9259, 0.0063, 0.0093))
     w = float(white.mean())
     if not (w > 50 and white.max() - white.min() < 0.1 * w + 8 and sw < 0.25 * w):

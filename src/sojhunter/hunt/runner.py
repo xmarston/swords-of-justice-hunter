@@ -1,5 +1,4 @@
-"""
-Runs the hunt: capture card -> screen state -> Brain -> controller.
+"""Runs the hunt: capture card -> screen state -> Brain -> controller.
 
     hunter = Hunter(on_event=print)
     hunter.run(stop_event)          # blocks until stopped, a shiny, or an error
@@ -25,15 +24,15 @@ import time
 import cv2
 import numpy as np
 
-from .. import i18n
-from ..device import controller as c
-from ..paths import CLIPS, LOGS
-from ..vision.capture import Capture, encode_clip
-from ..vision.detectors import classify
-from ..winutil import above_normal_priority
-from . import brain as b
-from .encounter import Encounter, _sparkle_job
-from .profiles import Calibration, Profile
+from sojhunter import i18n
+from sojhunter.device import controller as c
+from sojhunter.paths import CLIPS, LOGS
+from sojhunter.vision.capture import Capture, encode_clip
+from sojhunter.vision.detectors import classify
+from sojhunter.winutil import above_normal_priority
+from sojhunter.hunt import brain as b
+from sojhunter.hunt.encounter import Encounter, _sparkle_job
+from sojhunter.hunt.profiles import Calibration, Profile
 
 # Sparkle search on every 1080p frame (JPEG decode + 4 threshold passes) costs ~22 ms of CPU per
 # frame, more with hail and daylight. With 3 threads it fell behind from 06:00 on 2026-11-30 and
@@ -325,7 +324,7 @@ class Hunter:
                         try:
                             c.hard_reset(self.port)
                             pad = c.Controller(self.port).connect()
-                        except Exception as e:  # noqa: BLE001
+                        except Exception as e:
                             log.warning("controller restart failed: %s", e)
                             stop_kind, stop_reason = "error", act.reason
                             stop.set()
@@ -352,7 +351,7 @@ class Hunter:
                     pad.press(c.CAPTURE, hold_ms=1500, release_ms=100)
                     pad.wait(5)
                     log.info("held Capture: the Switch saves its last 30 s")
-                except Exception:  # noqa: BLE001
+                except Exception:
                     log.exception("could not hold Capture")
             # Only stop the queue: no further presses of any kind.
             pad.close()

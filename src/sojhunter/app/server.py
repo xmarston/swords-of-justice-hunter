@@ -8,13 +8,13 @@ import time
 import serial.tools.list_ports
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from .. import APP_NAME, i18n, notify
-from .. import settings as cfg
-from ..hunt.runner import NEAR_MISS_KEEP, list_near_misses
-from ..i18n import t
-from ..paths import CLIPS, UI
-from ..vision.capture import list_capture_devices
-from .state import App
+from sojhunter import APP_NAME, i18n, notify
+from sojhunter import settings as cfg
+from sojhunter.hunt.runner import NEAR_MISS_KEEP, list_near_misses
+from sojhunter.i18n import t
+from sojhunter.paths import CLIPS, UI
+from sojhunter.vision.capture import list_capture_devices
+from sojhunter.app.state import App
 
 
 def make_server(app: App) -> Flask:

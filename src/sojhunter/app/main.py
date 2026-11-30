@@ -16,13 +16,13 @@ import sys
 import threading
 import time
 
-from .. import APP_NAME, __version__, i18n
-from .. import settings as cfg
-from ..paths import HOME, LOGS, UI, ffmpeg
-from ..winutil import NO_WINDOW, above_normal_priority
-from .server import make_server
-from .state import DEFAULT_PORT, App
-from .window import open_window, port_in_use, wait_listening
+from sojhunter import APP_NAME, __version__, i18n
+from sojhunter import settings as cfg
+from sojhunter.paths import HOME, LOGS, UI, ffmpeg
+from sojhunter.winutil import NO_WINDOW, above_normal_priority
+from sojhunter.app.server import make_server
+from sojhunter.app.state import DEFAULT_PORT, App
+from sojhunter.app.window import open_window, port_in_use, wait_listening
 
 log = logging.getLogger("app")
 REUSE_WAIT = 2.5  # seconds to listen for an open window (it polls every second) before opening one
@@ -32,10 +32,10 @@ def self_test() -> int:
     """What the portable build needs to hunt, without any hardware. Logs each problem."""
     problems = []
     try:
-        from ..hunt.runner import _sparkle_pool
+        from sojhunter.hunt.runner import _sparkle_pool
 
         _sparkle_pool().shutdown()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         problems.append(f"sparkle worker processes: {e!r}")
     for name in ("index.html", "app.js", "app.css", "icon.svg"):
         if not (UI / name).exists():

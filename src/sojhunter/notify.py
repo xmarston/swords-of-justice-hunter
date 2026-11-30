@@ -11,10 +11,10 @@ import threading
 import urllib.request
 import uuid
 
-from . import APP_NAME, __version__
-from .i18n import t
-from .paths import ffmpeg
-from .winutil import NO_WINDOW
+from sojhunter import APP_NAME, __version__
+from sojhunter.i18n import t
+from sojhunter.paths import ffmpeg
+from sojhunter.winutil import NO_WINDOW
 
 log = logging.getLogger("notify")
 
@@ -73,7 +73,7 @@ def _post(
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return True, f"HTTP {r.status}"
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return False, str(e)
 
 
@@ -126,7 +126,8 @@ def send(
     video: str | None = None,
 ):
     """Post an embed. kind picks the colour; image (JPEG) is attached and shown in the embed.
-    video (an .mp4 path) follows in a second message, so a slow upload never delays the alert."""
+    video (an .mp4 path) follows in a second message, so a slow upload never delays the alert.
+    """
     if not webhook or not webhook.startswith("https://discord.com/api/webhooks/"):
         return (False, t("discord.no_webhook")) if wait else None
     embed = {
@@ -164,7 +165,7 @@ def send(
                         os.path.getsize(clip) // 1024,
                         vinfo,
                     )
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("discord video failed")
         return ok, info
 

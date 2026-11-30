@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from .paths import DATA
+from sojhunter.paths import DATA
 
 PATH = DATA / "settings.json"
 NEAR_MISS_RANGE = (

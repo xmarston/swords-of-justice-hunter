@@ -1,5 +1,4 @@
-"""
-Shiny detection for wild encounters in Sword/Shield.
+"""Shiny detection for wild encounters in Sword/Shield.
 
 Port of Pokémon Automation's battle shiny detector (v0.59.13):
   * Sparkle shapes (balls, stars, squares, lines) are searched in the top-right
@@ -424,8 +423,7 @@ class Verdict:
 
 
 class EncounterTracker:
-    """
-    Feed every frame from the start of the battle until the battle menu shows.
+    """Feed every frame from the start of the battle until the battle menu shows.
     Mirrors PA's EncounterDialogTracker + ShinySparkleAggregator.
     """
 

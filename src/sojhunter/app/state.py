@@ -1,5 +1,4 @@
-"""
-The app's state: capture card, controller checks, the manual pad, the running hunt and
+"""The app's state: capture card, controller checks, the manual pad, the running hunt and
 what the UI shows. The web routes (server.py) only call into this.
 """
 
@@ -18,17 +17,17 @@ import cv2
 import numpy as np
 import serial.tools.list_ports
 
-from .. import notify
-from .. import settings as cfg
-from ..device import controller as c
-from ..device.pabotbase import PABotBase
-from ..hunt import profiles
-from ..hunt.runner import Hunter
-from ..i18n import language, t
-from ..paths import DATA
-from ..vision.capture import Capture
-from ..vision.detectors import classify
-from ..winutil import beep
+from sojhunter import notify
+from sojhunter import settings as cfg
+from sojhunter.device import controller as c
+from sojhunter.device.pabotbase import PABotBase
+from sojhunter.hunt import profiles
+from sojhunter.hunt.runner import Hunter
+from sojhunter.i18n import language, t
+from sojhunter.paths import DATA
+from sojhunter.vision.capture import Capture
+from sojhunter.vision.detectors import classify
+from sojhunter.winutil import beep
 
 HISTORY = DATA / "encounters.jsonl"
 DEFAULT_PORT = 8765
@@ -48,7 +47,8 @@ def lan_ip() -> str:
 
 def probe_pad(port: str, fix: bool = False) -> dict:
     """Read-only check of the controller port: identify the ESP32 and ask whether the Switch
-    sees it. Never presses anything and never changes controller mode or pairing."""
+    sees it. Never presses anything and never changes controller mode or pairing.
+    """
 
     def res(level, key, **kw):
         # key and kw are kept so state() can show the text again if the language changes
@@ -71,21 +71,21 @@ def probe_pad(port: str, fix: bool = False) -> dict:
         try:
             dev.open()
             break
-        except Exception:  # noqa: BLE001
+        except Exception:
             if attempt == 3:
                 return res("bad", "pad.cannot_open", port=port)
             time.sleep(1)
     try:
         try:
             info = dev.handshake()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return res("bad", "pad.no_response", port=port)
         # After plugging in, the console takes ~3 s to accept the controller.
         deadline = time.monotonic() + 6
         while True:
             try:
                 st = dev.status()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 st = 0
             if st & 2:
                 return res("ok", "pad.ok", board=info["board"], port=port)
@@ -99,7 +99,7 @@ def probe_pad(port: str, fix: bool = False) -> dict:
     log.info("controller not seen by the console: resetting the ESP32 on %s", port)
     try:
         c.hard_reset(port)
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("reset failed")
     again = probe_pad(port)
     if again["level"] == "ok":
@@ -165,7 +165,7 @@ class App:
                 self.cap = Capture(self.settings["capture"]).start()
                 self.cap_error = None
                 return True
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 self.cap = None
                 self.cap_error = str(e)
                 return False
@@ -180,7 +180,8 @@ class App:
     # ------------------------------------------------------------------ controller check
     def check_pad(self, fix: bool = False):
         """Read-only check. With fix=True (only from the user's Comprobar / Iniciar), an ESP32 the
-        console no longer sees is restarted from the PC, which sends no input to the game."""
+        console no longer sees is restarted from the PC, which sends no input to the game.
+        """
         with self.pad_lock:
             if self.running:
                 return
@@ -206,7 +207,7 @@ class App:
         if self.manual:
             try:
                 self.manual.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
             self.manual = None
 
@@ -238,7 +239,7 @@ class App:
                 return False, t("manual.stop_first")
             try:
                 pad = self._manual_pad()
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 self._close_manual()
                 log.warning("manual pad connect failed: %s", e)
                 return False, t("manual.not_seen")
@@ -258,7 +259,7 @@ class App:
                 Hunter._press(pad, key)
                 log.info("manual press %s", key)
                 return True, t("manual.sent", button=key) + note
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 self._close_manual()
                 log.exception("manual press failed")
                 return False, t("manual.error", error=e)
@@ -299,7 +300,8 @@ class App:
 
     def watch_pad(self):
         """Re-check when the port setting changes, the port appears or disappears, or a hunt ends.
-        Not on a timer: opening the port every few seconds is pointless."""
+        Not on a timer: opening the port every few seconds is pointless.
+        """
         last = None
         while True:
             port = self.settings["port"]
@@ -351,7 +353,7 @@ class App:
         def run():
             try:
                 self.hunter.run(self.stop_evt, cap=self.cap)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log.exception("hunt crashed")
                 self.on_event(
                     "stop",

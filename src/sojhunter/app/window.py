@@ -10,7 +10,7 @@ import subprocess
 import time
 import webbrowser
 
-from ..paths import WINDOW_PROFILE
+from sojhunter.paths import WINDOW_PROFILE
 
 
 def _app_browser() -> str | None:

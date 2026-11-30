@@ -69,7 +69,7 @@ def render() -> Image.Image:
     d.rounded_rectangle((0, 0, 64 * S - 1, 64 * S - 1), radius=14 * S, fill="#14273D")
     sh = shield()
     d.polygon(sh, fill="#1C3350")
-    d.line(sh + [sh[0]], fill="#8CC4F5", width=int(2.4 * S), joint="curve")
+    d.line([*sh, sh[0]], fill="#8CC4F5", width=int(2.4 * S), joint="curve")
     d.polygon([(x * S, y * S) for x, y in BLADE], fill="#E6EDF5")
     stroke(d, (24, 37.5), (40, 37.5), 3.0, "#E6EDF5")  # guard
     stroke(d, (32, 39), (32, 44), 2.6, "#E6EDF5")  # grip

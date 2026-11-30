@@ -9,12 +9,12 @@ import types
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-import pytest  # noqa: E402
+import pytest
 
-from sojhunter import settings as cfg  # noqa: E402
-from sojhunter.app import server  # noqa: E402
-from sojhunter.hunt import runner  # noqa: E402
-from sojhunter.hunt.profiles import Profile  # noqa: E402
+from sojhunter import settings as cfg
+from sojhunter.app import server
+from sojhunter.hunt import runner
+from sojhunter.hunt.profiles import Profile
 
 
 def test_threshold_setting():
@@ -69,7 +69,7 @@ def _hunter(at):
 
 
 @pytest.mark.parametrize(
-    "at, flee, score, saved",
+    ("at", "flee", "score", "saved"),
     [
         (0.8, True, 0.85, True),  # normal encounter that came close: keep it
         (0.8, True, 0.8, True),
@@ -107,8 +107,10 @@ def test_clip_route_serves_only_clips(monkeypatch, tmp_path):
     (tmp_path / "notes.txt").write_bytes(b"secret")
     monkeypatch.setattr(server, "CLIPS", tmp_path)
     web = server.make_server(types.SimpleNamespace()).test_client()
-    r = web.get("/clips/a-near-miss-1-0.80.mp4")
-    assert r.status_code == 200 and r.data == b"video" and r.mimetype == "video/mp4"
+    with web.get("/clips/a-near-miss-1-0.80.mp4") as r:  # closes the file it streams
+        assert r.status_code == 200
+        assert r.data == b"video"
+        assert r.mimetype == "video/mp4"
     assert web.get("/clips/notes.txt").status_code == 404
     assert web.get("/clips/missing.mp4").status_code == 404
     assert web.get("/clips/..%5Csettings.mp4").status_code == 404

@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
-from sojhunter import i18n  # noqa: E402
-from sojhunter.hunt import brain as b  # noqa: E402
-from sojhunter.vision.detectors import State  # noqa: E402
+from sojhunter import i18n
+from sojhunter.hunt import brain as b
+from sojhunter.vision.detectors import State
 
 CAMP_ITEMS = ("toys", "cooking", "leave")
 CAMP, OPTIONS = 9, 8  # the game's default X menu layout

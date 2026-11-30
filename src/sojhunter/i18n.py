@@ -1,5 +1,4 @@
-"""
-Translations. Texts live in locales/<code>.json as flat {"key": "text"} maps; placeholders use
+"""Translations. Texts live in locales/<code>.json as flat {"key": "text"} maps; placeholders use
 str.format style ({port}). Spanish is the reference language of the UI, English the fallback
 for a key missing from the active language.
 
@@ -14,7 +13,7 @@ import json
 import logging
 import sys
 
-from .paths import PACKAGE
+from sojhunter.paths import PACKAGE
 
 log = logging.getLogger("i18n")
 
@@ -46,7 +45,7 @@ def system_language() -> str:
 
             lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
             return "es" if (lang_id & 0x3FF) == 0x0A else "en"
-        except Exception:  # noqa: BLE001
+        except Exception:
             return "en"
     return "en"
 

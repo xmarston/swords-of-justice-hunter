@@ -1,5 +1,4 @@
-"""
-Judges one wild encounter, from the white flash that starts the battle until the
+"""Judges one wild encounter, from the white flash that starts the battle until the
 battle menu appears.
 
 Every frame is used (stamped by the capture thread), so the timings don't depend
@@ -32,8 +31,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from ..vision import detectors as d
-from ..vision import shiny
+from sojhunter.vision import detectors as d
+from sojhunter.vision import shiny
 
 CORE = ("to_dialog1", "dialog1", "gap", "dialog2")  # compared with the profile
 TOLERANCE = 0.30  # seconds, per interval. Measured spread of normal encounters: ~0.05 s

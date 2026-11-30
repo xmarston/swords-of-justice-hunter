@@ -1,5 +1,4 @@
-"""
-Client for the PABotBase serial protocol spoken by the Pokémon Automation
+"""Client for the PABotBase serial protocol spoken by the Pokémon Automation
 firmware (ESP32 / ESP32-S3 acting as a wireless Switch Pro Controller).
 
 Wire format (both directions):

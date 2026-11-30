@@ -1,5 +1,4 @@
-"""
-Hunt profiles: what is being hunted and how its battle intro normally looks.
+"""Hunt profiles: what is being hunted and how its battle intro normally looks.
 
 A profile is one target with one lead Pokémon, e.g. "Cobalion – Tornadus".
 It stores the encounter count and the calibrated dialog timings that the judge compares
@@ -18,9 +17,9 @@ import statistics
 import unicodedata
 from dataclasses import asdict, dataclass, field
 
-from ..i18n import t
-from ..paths import DATA
-from .encounter import CORE, TOLERANCE
+from sojhunter.i18n import t
+from sojhunter.paths import DATA
+from sojhunter.hunt.encounter import CORE, TOLERANCE
 
 DIR = DATA / "profiles"
 CALIBRATION_ENCOUNTERS = 5
@@ -132,7 +131,8 @@ class Calibration:
 
     def add(self, timings: dict[str, float]) -> str | None:
         """Add one normal encounter. Returns a problem (the hunt should stop) if the samples
-        disagree with each other, which a calibration must never paper over."""
+        disagree with each other, which a calibration must never paper over.
+        """
         self.samples.append(dict(timings))
         if len(self.samples) < 3:
             return None

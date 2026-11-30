@@ -1,6 +1,4 @@
-"""
-Friendly button API on top of the PABotBase wired-controller command.
-"""
+"""Friendly button API on top of the PABotBase wired-controller command."""
 
 from __future__ import annotations
 
@@ -8,7 +6,7 @@ import time
 
 import serial
 
-from .pabotbase import DeviceError, PABotBase
+from sojhunter.device.pabotbase import DeviceError, PABotBase
 
 Y, B, A, X = 1 << 0, 1 << 1, 1 << 2, 1 << 3
 L, R, ZL, ZR = 1 << 4, 1 << 5, 1 << 6, 1 << 7
@@ -38,7 +36,8 @@ def hard_reset(port: str):
     """Restart the ESP32 like its RESET button (normal boot, not download mode), through the
     DTR/RTS lines of the board's CH343 USB-serial chip. To the console this is the same as
     replugging the controller. It sends no input; the console swallows the first button press
-    afterwards (it uses it to take the controller back), so callers must verify that press."""
+    afterwards (it uses it to take the controller back), so callers must verify that press.
+    """
     s = serial.Serial()
     s.port, s.baudrate = port, 115200
     s.dtr = s.rts = False  # both released: EN high, IO0 high

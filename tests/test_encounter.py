@@ -13,8 +13,8 @@ from dataclasses import dataclass
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
-from sojhunter.hunt import encounter as e  # noqa: E402
-from sojhunter.hunt import profiles  # noqa: E402
+from sojhunter.hunt import encounter as e
+from sojhunter.hunt import profiles
 
 FPS = 60
 

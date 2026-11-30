@@ -1,5 +1,4 @@
-"""
-Decision logic of the camp-reset hunt, kept free of any I/O so it can be
+"""Decision logic of the camp-reset hunt, kept free of any I/O so it can be
 tested with a simulated game (tests/test_brain.py).
 
 The runner feeds it (time, screen state) and executes what it returns:
@@ -27,8 +26,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .. import i18n
-from ..vision.detectors import XMENU_SLOT_COUNT, State
+from sojhunter import i18n
+from sojhunter.vision.detectors import XMENU_SLOT_COUNT, State
 
 
 @dataclass
@@ -136,7 +135,7 @@ class Brain:
         if s is None or s in ("black", "white", "other"):
             if e > 20:
                 return self._stop("error", "stop.screen_unknown")
-            return
+            return None
         if s == "overworld":
             self._goto("open_menu")
             return [Press("X")]
@@ -172,7 +171,7 @@ class Brain:
         if s is None:
             if e > 4:
                 self._goto("start")
-            return
+            return None
         if not s.startswith("xmenu:"):
             return self._dispatch(s)
         slot = s.split(":", 1)[1]
@@ -182,7 +181,7 @@ class Brain:
         if slot == "unknown":
             if e > 3:
                 return self._recover("stop.why_xcursor")
-            return
+            return None
         self.moves += 1
         if self.moves > 12:
             return self._stop("error", "stop.camp_cursor")
@@ -236,7 +235,7 @@ class Brain:
         if s is None:
             if e > 4:
                 self._goto("start")
-            return
+            return None
         if s == "camp_menu:leave":
             self._goto("leaving")
             return [Press("A")]
@@ -279,7 +278,8 @@ class Brain:
     def encounter_result(self, result, t: float | None = None, state=None) -> list:
         """Called by the runner with encounter.Result once the battle menu is up; t is the time of
         the frame that finished it. Timers of the next phase count from there, not from the start
-        of the battle (observe() is not called during the encounter, so self.t is stale)."""
+        of the battle (observe() is not called during the encounter, so self.t is stale).
+        """
         if self.phase != "encounter":
             return []
         if t is not None:
@@ -314,7 +314,7 @@ class Brain:
         if s is None:
             if e > 10:
                 return self._stop("check", "stop.menu_missing")
-            return
+            return None
         if s == "battle_menu:run":
             self._goto("fleeing")
             return [Press("A")]

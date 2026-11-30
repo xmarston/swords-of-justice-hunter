@@ -13,7 +13,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from sojhunter import i18n  # noqa: E402
+from sojhunter import i18n
 
 SRC = ROOT / "src" / "sojhunter"
 ES = json.loads((SRC / "locales" / "es.json").read_text(encoding="utf-8"))

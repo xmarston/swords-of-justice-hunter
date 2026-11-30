@@ -1,5 +1,4 @@
-"""
-Where the app keeps its files.
+"""Where the app keeps its files.
 
 Portable build (PyInstaller): everything lives next to the .exe, so the folder can be
 copied or unzipped anywhere. From source: the current folder, or SOJHUNTER_HOME.

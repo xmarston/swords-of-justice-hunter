@@ -1,5 +1,4 @@
-"""
-Live frames from the capture card.
+"""Live frames from the capture card.
 
 OpenCV's DirectShow backend crashes on this card, so ffmpeg reads it in MJPEG
 mode and passes the JPEGs through untouched (-c:v copy). We keep only the newest
@@ -18,8 +17,8 @@ import time
 import cv2
 import numpy as np
 
-from ..paths import ffmpeg
-from ..winutil import ABOVE_NORMAL, IDLE, NO_WINDOW
+from sojhunter.paths import ffmpeg
+from sojhunter.winutil import ABOVE_NORMAL, IDLE, NO_WINDOW
 
 
 def list_capture_devices() -> list[str]:
@@ -43,7 +42,7 @@ def list_capture_devices() -> list[str]:
             timeout=10,
             creationflags=NO_WINDOW,
         ).stderr
-    except Exception:  # noqa: BLE001
+    except Exception:
         return []
     return [
         line.split('"')[1]
@@ -227,7 +226,8 @@ class Capture:
 
     def frame(self, newer_than: int = -1, timeout: float = 1.0):
         """Decoded BGR frame. If newer_than is given, waits for a frame after that index.
-        Returns (index, monotonic_time, image)."""
+        Returns (index, monotonic_time, image).
+        """
         with self.cond:
             self.cond.wait_for(lambda: self.count > newer_than, timeout=timeout)
             idx, stamp, jpg = self.count, self.stamp, self.jpg
