@@ -182,9 +182,11 @@ def test_profiles_round_trip():
         try:
             a = profiles.create("Cobalion – Tornadus", "Cobalion")
             b = profiles.create("Cobalion – Tornadus", "Cobalion")
+            assert a.unused
             assert (a.id, b.id) == ("cobalion-tornadus", "cobalion-tornadus-2")
             a.encounters, a.timings = 12, dict(PROFILE)
             a.save()
+            assert not a.unused
             again = profiles.Profile.load(a.id)
             assert again.encounters == 12 and again.timings == PROFILE and again.target == "Cobalion"
             assert profiles.current(None).id == a.id and profiles.current("missing").id == a.id

@@ -21,6 +21,7 @@ DEFAULTS = {
     "discord_webhook": "",
     "language": "",             # "" = the system language, else "es" or "en"
     "discord_every": 0,         # also post a progress message every N encounters (0 = never)
+    "setup_done": False,        # the first-run page has been completed
 }
 
 

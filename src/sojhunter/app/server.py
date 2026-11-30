@@ -71,7 +71,7 @@ def make_server(app: App) -> Flask:
         for k in ("port", "capture"):
             if k in body and not app.running:
                 new[k] = str(body[k])
-        for k in ("beep", "save_clip", "switch_capture", "lan"):
+        for k in ("beep", "save_clip", "switch_capture", "lan", "setup_done"):
             if k in body:
                 new[k] = bool(body[k])
         if "camp_slot" in body and not app.running:
@@ -134,6 +134,11 @@ def make_server(app: App) -> Flask:
     def api_press():
         key = str((request.get_json(force=True) or {}).get("key", ""))
         ok, msg = app.manual_press(key)
+        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+    @web.post("/api/resume")
+    def api_resume():
+        ok, msg = app.resume()
         return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
 
     @web.post("/api/check-pad")

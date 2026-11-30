@@ -52,6 +52,11 @@ class Profile:
         tmp.write_text(json.dumps(asdict(self), indent=1, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.path)      # never leave a half-written count behind
 
+    @property
+    def unused(self) -> bool:
+        """Never hunted with: no encounters, no calibration, no sessions."""
+        return not self.encounters and self.timings is None and not self.sessions
+
     def summary(self) -> dict:
         return {"id": self.id, "name": self.name, "target": self.target, "encounters": self.encounters,
                 "calibrated": self.timings is not None, "calibrated_at": self.calibrated}

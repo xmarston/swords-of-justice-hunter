@@ -1,6 +1,6 @@
 """
-Render the app icon (option 2, "Escudo": shield + shiny sparkle) to ui/icon.ico
-and ui/icon.png, from the same geometry as ui/icon.svg.
+Render the app icon (design option 2, "escudo y espada": shield, sword and shiny sparkle)
+to ui/icon.ico and ui/icon.png, from the same geometry as ui/icon.svg.
 
     python tools_icon.py
 """
@@ -24,25 +24,38 @@ def cubic(p0, p1, p2, p3, n=24):
 
 
 def shield():
-    # M32 8 L50 15 V30 C50 41 43 50 32 55 C21 50 14 41 14 30 V15 Z
-    pts = [(32, 8), (50, 15), (50, 30)]
-    pts += cubic((50, 30), (50, 41), (43, 50), (32, 55))
-    pts += cubic((32, 55), (21, 50), (14, 41), (14, 30))
-    pts += [(14, 15)]
+    # M32 8 L52 15 V30 C52 43 43 52 32 57 C21 52 12 43 12 30 V15 Z
+    pts = [(32, 8), (52, 15), (52, 30)]
+    pts += cubic((52, 30), (52, 43), (43, 52), (32, 57))
+    pts += cubic((32, 57), (21, 52), (12, 43), (12, 30))
+    pts += [(12, 15)]
     return [(x * S, y * S) for x, y in pts]
 
 
-SPARK = [(32, 20), (34.6, 28.4), (43, 31), (34.6, 33.6), (32, 42), (29.4, 33.6), (21, 31), (29.4, 28.4)]
+BLADE = [(32, 14), (34.4, 18.5), (34.4, 36), (29.6, 36), (29.6, 18.5)]
+SPARK = [(46, 8), (47.8, 13.2), (53, 15), (47.8, 16.8), (46, 22), (44.2, 16.8), (39, 15), (44.2, 13.2)]
+
+
+def stroke(d, a, b, width, colour):
+    """A line with round caps, like stroke-linecap="round"."""
+    (x1, y1), (x2, y2), r = (a[0] * S, a[1] * S), (b[0] * S, b[1] * S), width * S / 2
+    d.line((x1, y1, x2, y2), fill=colour, width=int(width * S))
+    for x, y in ((x1, y1), (x2, y2)):
+        d.ellipse((x - r, y - r, x + r, y + r), fill=colour)
 
 
 def render() -> Image.Image:
     img = Image.new("RGBA", (64 * S, 64 * S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, 0, 64 * S - 1, 64 * S - 1), radius=14 * S, fill="#0D1724")
+    d.rounded_rectangle((0, 0, 64 * S - 1, 64 * S - 1), radius=14 * S, fill="#14273D")
     sh = shield()
     d.polygon(sh, fill="#1C3350")
     d.line(sh + [sh[0]], fill="#8CC4F5", width=int(2.4 * S), joint="curve")
-    d.polygon([(x * S, y * S) for x, y in SPARK], fill="#8CC4F5")
+    d.polygon([(x * S, y * S) for x, y in BLADE], fill="#E6EDF5")
+    stroke(d, (24, 37.5), (40, 37.5), 3.0, "#E6EDF5")  # guard
+    stroke(d, (32, 39), (32, 44), 2.6, "#E6EDF5")      # grip
+    d.ellipse(((32 - 2.3) * S, (46.6 - 2.3) * S, (32 + 2.3) * S, (46.6 + 2.3) * S), fill="#E6EDF5")  # pommel
+    d.polygon([(x * S, y * S) for x, y in SPARK], fill="#FFE27A")
     return img
 
 

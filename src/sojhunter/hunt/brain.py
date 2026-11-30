@@ -51,6 +51,8 @@ class Stop:
     kind: str      # "shiny" | "check" | "error"
     reason: str    # shown to the user, in the active language
     key: str = ""  # i18n key of the reason: compare this, never the translated text
+    # Only the dialog lengths were off and nothing pointed at a shiny: offer to recalibrate.
+    recalibrate: bool = False
 
 
 # How long a screen must hold before we act on it. Measured on the 2026-11-29 21:42 recording (60 fps):
@@ -291,8 +293,11 @@ class Brain:
         shiny_like = result.verdict.shiny or result.max_sparkle >= 1.0
         kind = "shiny" if shiny_like else "check"
         head = i18n.t("stop.head_shiny") if shiny_like else i18n.t("stop.head_odd")
-        hint = " " + i18n.t("stop.hint_recalibrate") if getattr(result, "recalibrate", False) else ""
-        return self._stop(kind, "stop.encounter", head=head, reasons="; ".join(result.reasons), hint=hint)
+        recal = bool(getattr(result, "recalibrate", False)) and not shiny_like
+        hint = " " + i18n.t("stop.hint_recalibrate") if recal else ""
+        stops = self._stop(kind, "stop.encounter", head=head, reasons="; ".join(result.reasons), hint=hint)
+        stops[0].recalibrate = recal
+        return stops
 
     def _flee(self, s, e):
         if s is None:

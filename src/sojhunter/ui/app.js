@@ -20,6 +20,7 @@ async function loadI18n() {
     LANG = d.lang || LANG;
   } catch (e) { /* keep the Spanish text of the page */ }
   document.documentElement.lang = LANG;
+  document.querySelectorAll(".lang button").forEach((b) => b.classList.toggle("on", b.dataset.lang === LANG));
   if (!Object.keys(STRINGS).length) return;
   for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = T(el.dataset.i18n);
   for (const attr of ["placeholder", "aria-label", "title", "alt"]) {
@@ -36,10 +37,14 @@ async function api(path, body) {
   const opts = body === undefined ? { method: "POST" } : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   };
-  const r = await fetch(path, opts);
-  let data = {};
-  try { data = await r.json(); } catch (e) { /* empty */ }
-  return { ok: r.ok, ...data };
+  try {
+    const r = await fetch(path, opts);
+    let data = {};
+    try { data = await r.json(); } catch (e) { /* empty */ }
+    return { ok: r.ok, ...data };
+  } catch (e) {
+    return { ok: false, message: T("ui.offline") };
+  }
 }
 
 function fmtNum(n) {
@@ -50,16 +55,36 @@ function fmtDec(x, digits) {
   return x === null || x === undefined ? "—" : Number(x).toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
 }
 
+function fmtDate(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleDateString(locale(), { day: "numeric", month: "numeric" });
+}
+
+function say(id, text, kind) {
+  const el = $(id);
+  el.hidden = !text;
+  el.className = "hint" + (kind ? " " + kind : "");
+  el.textContent = text || "";
+}
+
 // ---------------------------------------------------------------- render
 function render(s) {
   state = s;
-  $("total").textContent = fmtNum(s.encounters);
+  const setup = !s.settings.setup_done;
+  $("setup").hidden = !setup;
+  $("app").hidden = setup;
+  if (!formLoaded) fillForm(s.settings);
+  if (setup) {
+    renderSetup(s);
+    return;
+  }
+
+  renderHunt(s);
   $("rate").textContent = s.rate;
   renderOdds(s);
   const phase = $("phase");
   if (s.running) {
-    const cal = s.calibration ? T("ui.calibrating", { done: s.calibration[0], total: s.calibration[1] }) : "";
-    phase.textContent = cal + T(STRINGS["phase." + s.phase] ? "phase." + s.phase : "phase.starting");
+    phase.textContent = T(STRINGS["phase." + s.phase] ? "phase." + s.phase : "phase.starting");
     phase.classList.add("on");
   } else {
     phase.textContent = T("phase.stopped");
@@ -85,27 +110,73 @@ function render(s) {
   const msg = $("videoMsg");
   if (!s.capture_ok) {
     msg.hidden = false;
-    $("videoText").textContent = s.capture_error
-      ? T("ui.cap_busy")
-      : T("ui.cap_opening");
-    $("retryCap").hidden = !s.capture_error;
+    const chosen = !!s.settings.capture;
+    $("videoText").textContent = !chosen ? T("setup.cap_choose") : s.capture_error ? T("ui.cap_busy") : T("ui.cap_opening");
+    $("retryCap").hidden = !chosen || !s.capture_error;
   } else {
     msg.hidden = true;
     ensureStream();
   }
 
+  renderBanner(s);
+  renderRows(s);
+
+  const padOff = s.running || padBusy;
+  document.querySelectorAll("#pad .pk").forEach((b) => { b.disabled = padOff; });
+  $("padNote").textContent = T(s.running ? "ui.pad_stop_first" : "ui.pad_only_stopped");
+
+  for (const id of ["port", "capture"]) $(id).disabled = s.running;
+  $("campBtn").disabled = s.running;
+  $("campText").textContent = campText(s.settings.camp_slot);
+  $("lanNote").hidden = !s.settings.lan;
+  $("lanNote").textContent = s.lan_url ? T("ui.lan_url", { url: s.lan_url }) : T("ui.lan_note");
+}
+
+// Hunt card: design option 2. Name (menu of hunts), encounters, calibration.
+function renderHunt(s) {
+  const p = s.profile || {};
+  $("huntName").textContent = p.name || "—";
+  $("huntBtn").disabled = s.running;
+  $("newHuntBtn").disabled = s.running;
+  $("total").textContent = fmtNum(s.encounters);
+
+  const bar = $("calBar");
+  if (s.running && s.calibration) {
+    const [done, total] = s.calibration;
+    $("calLabel").textContent = T("hunt.calibrating", { done, total });
+    bar.hidden = false;
+    $("calLine").hidden = true;
+    if (bar.children.length !== total) bar.replaceChildren(...Array.from({ length: total }, () => document.createElement("i")));
+    [...bar.children].forEach((seg, i) => { seg.className = i < done ? "done" : i === done ? "now" : ""; });
+  } else {
+    $("calLabel").textContent = T("hunt.calibration");
+    bar.hidden = true;
+    $("calLine").hidden = false;
+    $("calDot").className = "dot " + (p.calibrated ? "ok" : "warn");
+    $("calText").textContent = p.calibrated ? T("hunt.calibrated", { date: fmtDate(p.calibrated_at) }) : T("hunt.uncalibrated");
+    $("recalBtn").hidden = !p.calibrated;
+    $("recalBtn").disabled = s.running;
+  }
+}
+
+let bannerDismissed = null;
+function renderBanner(s) {
   const b = s.last_stop;
   const banner = $("banner");
-  if (b && !s.running) {
-    banner.hidden = false;
-    banner.className = "banner " + (b.kind === "shiny" || b.kind === "check" ? "" : b.kind);
-    $("bannerTitle").textContent = `${T(STRINGS["stop_title." + b.kind] ? "stop_title." + b.kind : "stop_title.user")} · ${b.time}`;
-    $("bannerText").textContent = b.reason;
-    $("bannerClip").textContent = b.clip ? T("ui.clip_saved", { path: b.clip }) : "";
-  } else {
+  if (!b || s.running || bannerDismissed === b.time) {
     banner.hidden = true;
+    return;
   }
+  banner.hidden = false;
+  banner.className = "banner " + b.kind;
+  $("bannerTitle").textContent = `${T(STRINGS["stop_title." + b.kind] ? "stop_title." + b.kind : "stop_title.user")} · ${b.time}`;
+  $("bannerText").textContent = b.reason;
+  $("bannerClip").textContent = b.clip ? T("ui.clip_saved", { path: b.clip }) : "";
+  $("bannerResume").hidden = b.kind !== "check";
+  $("bannerRecal").hidden = !(b.kind === "check" && b.recalibrate);
+}
 
+function renderRows(s) {
   const rows = $("rows");
   rows.replaceChildren();
   if (!s.recent.length) {
@@ -134,23 +205,223 @@ function render(s) {
     });
     rows.append(tr);
   }
-
-  const padOff = s.running || padBusy;
-  document.querySelectorAll("#pad .pk").forEach((b) => { b.disabled = padOff; });
-  $("padNote").textContent = T(s.running ? "ui.pad_stop_first" : "ui.pad_only_stopped");
-
-  if (!formLoaded) fillForm(s.settings);
-  for (const id of ["port", "capture"]) $(id).disabled = s.running;
-  $("lanNote").hidden = !s.settings.lan;
-  $("lanNote").textContent = s.lan_url
-    ? T("ui.lan_url", { url: s.lan_url })
-    : T("ui.lan_note");
 }
 
+// ---------------------------------------------------------------- first run (design option 2)
+let setupTimer = null;
+function renderSetup(s) {
+  const pad = s.pad || { level: "checking", text: "" };
+  const capChosen = !!s.settings.capture;
+  const ok = {
+    stepApps: $("closedSerial").checked && $("closedObs").checked,
+    stepPad: pad.level === "ok",
+    stepCap: capChosen && s.capture_ok,
+    stepCamp: true,
+  };
+  Object.entries(ok).forEach(([id, good], i) => {
+    $(id).classList.toggle("done", good);
+    $(id).querySelector(".step-mark").textContent = good ? "✓" : String(i + 1);
+  });
+
+  const portChosen = !!s.settings.port;
+  const padText = $("setupPadText");
+  padText.textContent = portChosen ? pad.text : T("setup.pad_choose");
+  padText.className = "hint " + (portChosen ? ({ ok: "good", bad: "error", warn: "warn" }[pad.level] || "") : "");
+  $("setupCheckPad").disabled = !portChosen || pad.level === "checking";
+
+  const capText = $("setupCapText");
+  capText.textContent = !capChosen ? T("setup.cap_choose")
+    : s.capture_ok ? T("setup.cap_ok") : s.capture_error ? T("ui.cap_busy") : T("ui.cap_opening");
+  capText.className = "hint " + (!capChosen ? "" : s.capture_ok ? "good" : s.capture_error ? "error" : "");
+  $("setupRetryCap").hidden = !capChosen || !s.capture_error;
+  if (!setupTimer) setupTimer = setInterval(refreshPreview, 1000);
+
+  renderSlots($("setupSlots"), s.settings.camp_slot, false);
+  const all = Object.values(ok).every(Boolean);
+  $("setupDone").disabled = !all;
+  $("setupFoot").textContent = all ? T("setup.ready") : T("setup.missing");
+  $("setupFoot").className = "hint " + (all ? "good" : "");
+}
+
+function refreshPreview() {
+  if ($("setup").hidden) {
+    clearInterval(setupTimer);
+    setupTimer = null;
+    return;
+  }
+  if (state && state.capture_ok && state.settings.capture) $("setupLive").src = "/snapshot.jpg?t=" + Date.now();
+}
+
+// ---------------------------------------------------------------- camp slot (X menu, 2 rows of 5)
+function campText(slot) {
+  return T("ui.camp_value", { n: slot + 1, row: slot < 5 ? 1 : 2, pos: (slot % 5) + 1 });
+}
+
+function renderSlots(box, current, xmenu) {
+  if (box.children.length !== 10) {
+    box.replaceChildren(...Array.from({ length: 10 }, (_, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "radio");
+      b.dataset.slot = i;
+      b.addEventListener("click", () => pickSlot(i));
+      return b;
+    }));
+  }
+  [...box.children].forEach((b, i) => {
+    const on = i === current;
+    b.className = "slot" + (on ? " on" : "");
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    b.setAttribute("aria-label", campText(i));
+    b.textContent = on && xmenu ? "⛺" : String(i + 1);
+  });
+}
+
+async function pickSlot(i) {
+  const r = await saveSetting("camp_slot", i);
+  if (r.ok && state) {
+    state.settings.camp_slot = i;
+    renderSlots($("campSlots"), i, true);
+    render(state);
+  }
+}
+
+function openCampPicker(open) {
+  const pop = $("campPicker");
+  pop.hidden = !open;
+  $("campBtn").setAttribute("aria-expanded", open ? "true" : "false");
+  if (!open) return;
+  renderSlots($("campSlots"), state ? state.settings.camp_slot : 9, true);
+  const r = $("campBtn").getBoundingClientRect();
+  const left = Math.min(r.right + 12, window.innerWidth - pop.offsetWidth - 12);
+  const top = Math.max(12, Math.min(r.top - 60, window.innerHeight - pop.offsetHeight - 12));
+  pop.style.left = `${Math.max(12, left)}px`;
+  pop.style.top = `${top}px`;
+  pop.querySelector(".slot.on")?.focus();
+}
+$("campBtn").addEventListener("click", (e) => { e.stopPropagation(); openCampPicker($("campPicker").hidden); });
+$("campDone").addEventListener("click", () => openCampPicker(false));
+$("campPicker").addEventListener("click", (e) => e.stopPropagation());
+
+// ---------------------------------------------------------------- hunts (profiles)
+async function openHuntMenu(open) {
+  const menu = $("huntMenu");
+  $("huntBtn").setAttribute("aria-expanded", open ? "true" : "false");
+  if (!open) {
+    menu.hidden = true;
+    return;
+  }
+  let data = { profiles: [], current: "" };
+  try {
+    data = await (await fetch("/api/profiles", { cache: "no-store" })).json();
+  } catch (e) { /* offline */ }
+  menu.replaceChildren(...data.profiles.map((p) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", p.id === data.current ? "true" : "false");
+    const name = document.createElement("span");
+    name.textContent = p.name;
+    const meta = document.createElement("span");
+    meta.className = "hint";
+    meta.textContent = p.calibrated ? T("hunt.menu_meta", { n: fmtNum(p.encounters) })
+      : T("hunt.menu_meta_uncal", { n: fmtNum(p.encounters) });
+    b.append(name, meta);
+    b.addEventListener("click", async () => {
+      openHuntMenu(false);
+      if (p.id === data.current) return;
+      const r = await api("/api/profiles/select", { id: p.id });
+      say("huntMsg", r.ok ? "" : r.message, "error");
+      poll();
+    });
+    return b;
+  }));
+  const add = document.createElement("button");
+  add.type = "button";
+  add.setAttribute("role", "menuitem");
+  add.className = "menu-new";
+  add.textContent = T("hunt.new");
+  add.addEventListener("click", () => { openHuntMenu(false); openNewHunt(); });
+  menu.append(add);
+  menu.hidden = false;
+  menu.querySelector("[aria-checked=true]")?.focus();
+}
+$("huntBtn").addEventListener("click", (e) => { e.stopPropagation(); openHuntMenu($("huntMenu").hidden); });
+
+function openNewHunt() {
+  $("newTarget").value = "";
+  $("newName").value = "";
+  $("newHuntMsg").textContent = "";
+  $("newHunt").showModal();
+}
+$("newHuntBtn").addEventListener("click", openNewHunt);
+$("newHuntCancel").addEventListener("click", () => $("newHunt").close());
+$("newTarget").addEventListener("input", () => {
+  $("newName").placeholder = $("newTarget").value.trim() ? T("hunt.name_from", { target: $("newTarget").value.trim() }) : "Terrakion – Tornadus";
+});
+$("newHuntForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const target = $("newTarget").value.trim();
+  if (!target) return;
+  const name = $("newName").value.trim() || T("hunt.name_from", { target });
+  const r = await api("/api/profiles", { name, target });
+  if (!r.ok) {
+    $("newHuntMsg").textContent = r.message || T("ui.save_failed");
+    return;
+  }
+  $("newHunt").close();
+  say("huntMsg", T("hunt.created", { name }), "good");
+  poll();
+});
+
+$("recalBtn").addEventListener("click", async () => {
+  if (!confirm(T("hunt.confirm_recal"))) return;
+  const r = await api("/api/profiles/recalibrate");
+  say("huntMsg", r.message || (r.ok ? "" : T("ui.save_failed")), r.ok ? "good" : "error");
+  poll();
+});
+
+// ---------------------------------------------------------------- stop banner actions
+async function resume(recalibrate) {
+  const m = $("bannerMsg");
+  m.className = "hint";
+  m.textContent = T("stop.resuming");
+  $("bannerResume").disabled = $("bannerRecal").disabled = true;
+  let r = { ok: true };
+  if (recalibrate) r = await api("/api/profiles/recalibrate");
+  if (r.ok) r = await api("/api/resume");
+  $("bannerResume").disabled = $("bannerRecal").disabled = false;
+  m.className = "hint " + (r.ok ? "" : "error");
+  m.textContent = r.ok ? "" : (r.message || T("ui.start_failed"));
+  poll();
+}
+$("bannerResume").addEventListener("click", () => resume(false));
+$("bannerRecal").addEventListener("click", () => resume(true));
+$("bannerHide").addEventListener("click", () => {
+  bannerDismissed = state && state.last_stop ? state.last_stop.time : null;
+  $("banner").hidden = true;
+});
+
+// ---------------------------------------------------------------- language
+document.querySelectorAll(".lang button").forEach((b) => {
+  b.addEventListener("click", async () => {
+    const r = await saveSetting("language", b.dataset.lang);
+    if (!r.ok) return;
+    await loadI18n();
+    oddsKey = "";
+    formLoaded = false;
+    if (state) render(state);
+    loadOptions();
+  });
+});
+
+// ---------------------------------------------------------------- settings form
 function fillForm(cfg) {
   formLoaded = true;
   setSelect("port", cfg.port);
   setSelect("capture", cfg.capture);
+  setSelect("setupPort", cfg.port);
+  setSelect("setupCapture", cfg.capture);
   $("max_encounters").value = cfg.max_encounters || "";
   $("discord_every").value = cfg.discord_every || "";
   for (const k of ["beep", "save_clip", "switch_capture", "lan"]) $(k).checked = !!cfg[k];
@@ -161,15 +432,16 @@ function fillForm(cfg) {
 
 function setSelect(id, value, options) {
   const el = $(id);
-  const list = options || [...el.options].map((o) => ({ value: o.value, label: o.textContent }));
+  let list = options || [...el.options].filter((o) => o.value).map((o) => ({ value: o.value, label: o.textContent }));
   if (value && !list.some((o) => o.value === value)) list.unshift({ value, label: value });
+  if (!value) list = [{ value: "", label: T("ui.choose") }, ...list];
   el.replaceChildren(...list.map((o) => {
     const opt = document.createElement("option");
     opt.value = o.value;
     opt.textContent = o.label;
     return opt;
   }));
-  if (value) el.value = value;
+  el.value = value || "";
 }
 
 async function loadOptions() {
@@ -177,8 +449,12 @@ async function loadOptions() {
     const r = await fetch("/api/options");
     const o = await r.json();
     const cfg = state ? state.settings : {};
-    setSelect("port", cfg.port, o.ports.map((p) => ({ value: p.device, label: p.label })));
-    setSelect("capture", cfg.capture, o.captures.map((c) => ({ value: c, label: c })));
+    const ports = o.ports.map((p) => ({ value: p.device, label: p.label }));
+    const caps = o.captures.map((c) => ({ value: c, label: c }));
+    setSelect("port", cfg.port, ports);
+    setSelect("setupPort", cfg.port, ports);
+    setSelect("capture", cfg.capture, caps);
+    setSelect("setupCapture", cfg.capture, caps);
   } catch (e) { /* server restarting */ }
 }
 
@@ -236,11 +512,11 @@ function svgEl(tag, attrs, parent) {
 
 function drawOdds(n, width) {
   const box = $("oddsChart");
-  const H = 240, L = 48, R = width - 16, T = 12, B = H - 30;
+  const H = 240, L = 48, R = width - 16, TOP = 12, B = H - 30;
   const step = 2500;
   const maxN = Math.max(10000, Math.ceil(n * 1.15 / step) * step);
   const X = (k) => L + (R - L) * k / maxN;
-  const Y = (q) => B - (B - T) * q;
+  const Y = (q) => B - (B - TOP) * q;
   const svg = svgEl("svg", { width, height: H, viewBox: `0 0 ${width} ${H}`, role: "img",
     "aria-label": T("odds.chart_aria") });
 
@@ -265,7 +541,7 @@ function drawOdds(n, width) {
     svgEl("path", { d: "M" + pts.join(" L"), fill: "none", stroke: o.colour, "stroke-width": 2,
       "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
   }
-  svgEl("line", { x1: X(n), x2: X(n), y1: T, y2: B, stroke: "var(--text)", "stroke-width": 1, opacity: 0.55 }, svg);
+  svgEl("line", { x1: X(n), x2: X(n), y1: TOP, y2: B, stroke: "var(--text)", "stroke-width": 1, opacity: 0.55 }, svg);
   svgEl("text", { x: X(n) + 6, y: B - 6, style: "fill: var(--text)" }, svg).textContent = T("odds.now", { n: fmtNum(n) });
 
   // Direct labels where the curves are well apart, just under each curve.
@@ -284,10 +560,10 @@ function drawOdds(n, width) {
   }
 
   // Hover: crosshair + tooltip with both series at that encounter count.
-  const cross = svgEl("line", { y1: T, y2: B, stroke: "var(--muted)", "stroke-width": 1, visibility: "hidden" }, svg);
+  const cross = svgEl("line", { y1: TOP, y2: B, stroke: "var(--muted)", "stroke-width": 1, visibility: "hidden" }, svg);
   const dots = ODDS.map((o) => svgEl("circle", { r: 4.5, fill: o.colour, stroke: "var(--panel)",
     "stroke-width": 2, visibility: "hidden" }, svg));
-  const hit = svgEl("rect", { x: L, y: T, width: R - L, height: B - T, fill: "transparent" }, svg);
+  const hit = svgEl("rect", { x: L, y: TOP, width: R - L, height: B - TOP, fill: "transparent" }, svg);
   const tip = document.createElement("div");
   tip.className = "odds-tip";
   tip.hidden = true;
@@ -321,7 +597,7 @@ function drawOdds(n, width) {
     tip.hidden = false;
     const left = X(k) + 12 + tip.offsetWidth > width ? X(k) - 12 - tip.offsetWidth : X(k) + 12;
     tip.style.left = `${left}px`;
-    tip.style.top = `${T + 4}px`;
+    tip.style.top = `${TOP + 4}px`;
   });
   hit.addEventListener("pointerleave", hide);
   box.replaceChildren(svg, tip);
@@ -337,13 +613,13 @@ function ensureStream() {
 }
 $("live").addEventListener("error", () => {
   streamOk = false;
-  setTimeout(ensureStream, 1500);
+  setTimeout(() => { if (state && state.capture_ok && !$("app").hidden) ensureStream(); }, 1500);
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     $("live").removeAttribute("src");
     streamOk = false;
-  } else if (state && state.capture_ok) {
+  } else if (state && state.capture_ok && !$("app").hidden) {
     ensureStream();
   }
 });
@@ -371,18 +647,22 @@ $("stopBtn").addEventListener("click", async () => {
   poll();
 });
 
-$("retryCap").addEventListener("click", async () => {
-  $("videoText").textContent = T("ui.cap_opening");
-  await api("/api/retry-capture");
-  poll();
-});
+for (const id of ["retryCap", "setupRetryCap"]) {
+  $(id).addEventListener("click", async () => {
+    $("videoText").textContent = T("ui.cap_opening");
+    await api("/api/retry-capture");
+    poll();
+  });
+}
 
-$("checkPad").addEventListener("click", async () => {
-  $("checkPad").disabled = true;
-  $("padText").textContent = T("ui.checking");
-  await api("/api/check-pad");
-  setTimeout(poll, 300);
-});
+for (const id of ["checkPad", "setupCheckPad"]) {
+  $(id).addEventListener("click", async () => {
+    $(id).disabled = true;
+    $(id === "checkPad" ? "padText" : "setupPadText").textContent = T("ui.checking");
+    await api("/api/check-pad");
+    setTimeout(poll, 300);
+  });
+}
 
 // ---------------------------------------------------------------- manual pad
 let padBusy = false;
@@ -427,8 +707,16 @@ async function saveSetting(name, value) {
   return r;
 }
 
-for (const id of ["port", "capture"]) {
-  $(id).addEventListener("change", (e) => saveSetting(id, e.target.value));
+// The sidebar and the first-run page have their own port and capture pickers.
+for (const [id, name] of [["port", "port"], ["capture", "capture"], ["setupPort", "port"], ["setupCapture", "capture"]]) {
+  $(id).addEventListener("change", async (e) => {
+    const r = await saveSetting(name, e.target.value);
+    if (r.ok && state) {
+      state.settings[name] = e.target.value;
+      formLoaded = false;
+    }
+    poll();
+  });
   $(id).addEventListener("focus", loadOptions);
 }
 for (const id of ["beep", "save_clip", "switch_capture", "lan"]) {
@@ -447,6 +735,31 @@ $("discord_webhook").addEventListener("change", async (e) => {
     $("discordMsg").className = "hint good";
     $("discordMsg").textContent = T("ui.webhook_saved");
   }
+});
+
+// ---------------------------------------------------------------- first run actions
+for (const id of ["closedSerial", "closedObs"]) {
+  $(id).addEventListener("change", () => { if (state) renderSetup(state); });
+}
+$("setupDone").addEventListener("click", async () => {
+  const r = await saveSetting("setup_done", true);
+  if (!r.ok) return;
+  await poll();
+  // A fresh install only has the placeholder hunt: name the first real one right away.
+  const p = state && state.profile;
+  if (p && !p.calibrated && !p.encounters) openNewHunt();
+});
+
+// Popovers close on an outside click or Escape.
+document.addEventListener("click", () => {
+  if (!$("campPicker").hidden) openCampPicker(false);
+  if (!$("huntMenu").hidden) openHuntMenu(false);
+});
+$("huntMenu").addEventListener("click", (e) => e.stopPropagation());
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!$("campPicker").hidden) { openCampPicker(false); $("campBtn").focus(); }
+  if (!$("huntMenu").hidden) { openHuntMenu(false); $("huntBtn").focus(); }
 });
 
 // ---------------------------------------------------------------- loop

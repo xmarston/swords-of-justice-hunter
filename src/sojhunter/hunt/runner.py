@@ -8,7 +8,7 @@ Events passed to on_event(kind, data):
     "status"     {"phase", "encounters", "state", "calibration"}
     "encounter"  {"n", "result"}             every judged battle
     "calibrated" {"timings"}                 the profile has just been calibrated
-    "stop"       {"kind", "reason", "clip"}  the hunt has ended
+    "stop"       {"kind", "reason", "clip", "recalibrate"}  the hunt has ended
 """
 
 from __future__ import annotations
@@ -115,6 +115,7 @@ class Hunter:
             pad.close()
             raise
         stop_kind, stop_reason = "user", i18n.t("stop.by_user")
+        stop_recal = False
         q = cap.subscribe()
         log.info("hunt started: %s, profile %s (%s), camp slot %d", pad.info, self.profile.id,
                  "calibrated" if self.calibration is None else "calibrating", self.camp_slot)
@@ -212,7 +213,7 @@ class Hunter:
                         _drain_older(q, time.monotonic())
                         break
                     elif isinstance(act, b.Stop):
-                        stop_kind, stop_reason = act.kind, act.reason
+                        stop_kind, stop_reason, stop_recal = act.kind, act.reason, act.recalibrate
                         stop.set()
                         break
                 self._status(self.brain.phase)
@@ -244,7 +245,7 @@ class Hunter:
             self.profile.save()
             log.info("hunt stopped (%s): %s", stop_kind, stop_reason)
             self._emit("stop", kind=stop_kind, reason=stop_reason, clip=str(clip) if clip else None,
-                       snapshot=snapshot)
+                       snapshot=snapshot, recalibrate=stop_recal)
 
     @staticmethod
     def _press(pad: c.Controller, key: str):

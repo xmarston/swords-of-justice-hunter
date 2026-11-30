@@ -28,6 +28,7 @@ class FakeResult:
     reasons: list = field(default_factory=list)
     max_sparkle: float = 0.0
     pa_shiny: bool = False
+    recalibrate: bool = False
 
     @property
     def verdict(self):
@@ -219,6 +220,16 @@ def test_shiny_stops_and_never_presses_again():
 def test_odd_encounter_is_check_not_flee():
     counted, stops, *_ = simulate(FakeGame(), results=[FakeResult(False, ["gap 1.30s (normal 0.42s)"])])
     assert counted == 0 and stops and stops[0].kind == "check"
+
+
+def test_recalibrate_hint_reaches_the_stop():
+    # Dialog lengths off, nothing shiny-like: the stop offers to recalibrate. Never for a shiny.
+    odd = FakeResult(False, ["dialog2 3.10s (normal 2.48s)"], recalibrate=True)
+    counted, stops, *_ = simulate(FakeGame(), results=[odd])
+    assert stops and stops[0].kind == "check" and stops[0].recalibrate
+    shiny = FakeResult(False, ["sparkles alpha 2.4"], 2.4, recalibrate=True)
+    counted, stops, *_ = simulate(FakeGame(), results=[shiny])
+    assert stops and stops[0].kind == "shiny" and not stops[0].recalibrate
 
 
 def test_no_encounter_retries():

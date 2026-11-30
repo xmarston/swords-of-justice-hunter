@@ -32,6 +32,7 @@ from ..winutil import beep
 
 HISTORY = DATA / "encounters.jsonl"
 DEFAULT_PORT = 8765
+RESUME_WAIT = 15.0          # seconds from the A on HUIR until the map must be back
 
 log = logging.getLogger("app")
 
@@ -235,6 +236,22 @@ class App:
             finally:
                 self.manual_used = time.monotonic()
 
+    def resume(self) -> tuple[bool, str]:
+        """After a "check" stop the user judged not shiny: flee, wait for the map, hunt again."""
+        if self.running:
+            return False, t("start.already")
+        if self.last_stop and self.last_stop["kind"] == "shiny":
+            return False, t("resume.shiny")
+        ok, msg = self.manual_press("FLEE")
+        if not ok:
+            return False, msg
+        deadline = time.monotonic() + RESUME_WAIT
+        while (self._screen() or "") != "overworld":
+            if time.monotonic() > deadline:
+                return False, t("resume.no_map")
+            time.sleep(0.25)
+        return self.start()
+
     def _flee(self, pad: c.Controller) -> tuple[bool, str]:
         """Cursor to HUIR and A, checking the screen after every press (like the hunter does)."""
         if not (self.cap and self.cap.alive):
@@ -324,8 +341,12 @@ class App:
     def new_profile(self, name: str, target: str) -> tuple[bool, str]:
         if self.running:
             return False, t("profile.stop_first_create")
+        old = self.profile
         prof = profiles.create(name, target)
-        return self.select_profile(prof.id)
+        ok, msg = self.select_profile(prof.id)
+        if ok and old.id != prof.id and old.unused:
+            old.path.unlink(missing_ok=True)    # the placeholder of a fresh install, never hunted with
+        return ok, msg
 
     def recalibrate(self) -> tuple[bool, str]:
         """Forget the profile's timings: the next 5 normal encounters measure them again."""
@@ -368,6 +389,7 @@ class App:
                             t("discord.count_text", rate=self.rate_text()))
         elif kind == "stop":
             self.last_stop = {"kind": data["kind"], "reason": data["reason"], "clip": data["clip"],
+                              "recalibrate": bool(data.get("recalibrate")),
                               "time": dt.datetime.now().strftime("%H:%M:%S")}
             total = self.profile.encounters
             snap = data.get("snapshot")

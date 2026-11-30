@@ -3,17 +3,85 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cobalion Hunter</title>
+<title>Swords of Justice Hunter</title>
 <link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="stylesheet" href="/ui/app.css">
 </head>
 <body>
-<div class="app">
+
+<!-- First run: laid out on the design canvas first (option 2, "todo en una página"). -->
+<div id="setup" class="setup" hidden>
+  <header class="setup-head">
+    <img src="/ui/icon.svg" width="40" height="40" alt="">
+    <div class="grow">
+      <h1 data-i18n="setup.title">Vamos a dejarlo listo</h1>
+      <p class="hint" data-i18n="setup.subtitle">Cuatro cosas. Cuando estén todas en verde, puedes empezar.</p>
+    </div>
+    <div class="lang" role="group" aria-label="Idioma" data-i18n-aria-label="ui.language">
+      <button type="button" data-lang="es">Español</button>
+      <button type="button" data-lang="en">English</button>
+    </div>
+  </header>
+
+  <div class="setup-grid">
+    <section id="stepApps" class="step">
+      <h2><span class="step-mark">1</span><span data-i18n="setup.apps_title">Cierra los otros programas</span></h2>
+      <p class="hint" data-i18n="setup.apps_text">SerialPrograms y OBS bloquean el mando y la capturadora mientras están abiertos.</p>
+      <label class="check"><input id="closedSerial" type="checkbox"><span data-i18n="setup.closed_serial">SerialPrograms cerrado</span></label>
+      <label class="check"><input id="closedObs" type="checkbox"><span data-i18n="setup.closed_obs">OBS (o lo que use la capturadora) cerrado</span></label>
+    </section>
+
+    <section id="stepPad" class="step">
+      <h2><span class="step-mark">2</span><span data-i18n="setup.pad_title">Mando (ESP32-S3)</span></h2>
+      <p class="hint" data-i18n="setup.pad_text">Con el firmware de Pokémon Automation, configurado una vez con SerialPrograms y conectado al PC y a la Switch.</p>
+      <select id="setupPort" class="field" aria-label="Puerto del mando" data-i18n-aria-label="ui.port"></select>
+      <div class="row">
+        <button id="setupCheckPad" class="btn small" type="button" data-i18n="setup.test">Probar</button>
+        <span id="setupPadText" class="hint"></span>
+      </div>
+    </section>
+
+    <section id="stepCap" class="step">
+      <h2><span class="step-mark">3</span><span data-i18n="setup.cap_title">Capturadora</span></h2>
+      <div class="step-cap">
+        <div class="grow col">
+          <select id="setupCapture" class="field" aria-label="Capturadora" data-i18n-aria-label="ui.capture"></select>
+          <span id="setupCapText" class="hint"></span>
+          <button id="setupRetryCap" class="btn small" type="button" hidden data-i18n="ui.retry">Reintentar</button>
+        </div>
+        <div class="preview"><img id="setupLive" alt="Vista previa" data-i18n-alt="setup.preview"></div>
+      </div>
+    </section>
+
+    <section id="stepCamp" class="step">
+      <h2><span class="step-mark">4</span><span data-i18n="ui.camp_slot">Campamento en el menú X</span></h2>
+      <div class="step-camp">
+        <div id="setupSlots" class="slots" role="radiogroup" aria-label="Campamento en el menú X" data-i18n-aria-label="ui.camp_slot"></div>
+        <p class="hint" data-i18n="setup.camp_text">Marca dónde está el Campamento al abrir el menú X en el juego. Si no lo has movido, es el 10.</p>
+      </div>
+    </section>
+  </div>
+
+  <footer class="setup-foot">
+    <span id="setupFoot" class="hint"></span>
+    <button id="setupDone" class="btn start" type="button" data-i18n="setup.continue">Continuar</button>
+  </footer>
+</div>
+
+<div id="app" class="app" hidden>
   <aside class="side">
+    <!-- Name and icon: design option 2 ("escudo y espada"). -->
     <div class="brand">
-      <img src="/ui/icon.svg" width="32" height="32" alt="">
-      <h1>Cobalion Hunter</h1>
+      <img src="/ui/icon.svg" width="36" height="36" alt="">
+      <div class="brand-name grow">
+        <h1>Swords of Justice</h1>
+        <span>SHINY HUNTER</span>
+      </div>
+      <div class="lang small" role="group" aria-label="Idioma" data-i18n-aria-label="ui.language">
+        <button type="button" data-lang="es">ES</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
     </div>
 
     <div class="controls">
@@ -41,6 +109,13 @@
       <label><span data-i18n="ui.capture">Capturadora</span>
         <select id="capture" name="capture"></select>
       </label>
+      <!-- Camp slot: design option 2 (button + X-menu picker). -->
+      <div class="field-group">
+        <span data-i18n="ui.camp_slot">Campamento en el menú X</span>
+        <button id="campBtn" class="pick-btn" type="button" aria-haspopup="dialog" aria-expanded="false">
+          <span id="campText"></span><span class="link" data-i18n="ui.change">Cambiar</span>
+        </button>
+      </div>
       <label><span data-i18n="ui.max_encounters">Parar tras N encuentros</span>
         <input id="max_encounters" name="max_encounters" type="number" min="1" placeholder="Sin límite" data-i18n-placeholder="ui.no_limit">
       </label>
@@ -70,73 +145,110 @@
     </div>
   </aside>
 
+  <div id="campPicker" class="popover" role="dialog" aria-labelledby="campPickerTitle" hidden>
+    <strong id="campPickerTitle" data-i18n="ui.camp_question">¿Dónde está el Campamento en tu menú X?</strong>
+    <div id="campSlots" class="slots xmenu" role="radiogroup" aria-labelledby="campPickerTitle"></div>
+    <p class="hint" data-i18n="ui.camp_help">Así se ve el menú X en el juego: dos filas de cinco iconos. Por defecto el Campamento es el último (10).</p>
+    <button id="campDone" class="btn small accent" type="button" data-i18n="ui.done">Listo</button>
+  </div>
+
   <main class="main">
-    <div class="stats">
-      <div class="card">
-        <span class="label" data-i18n="ui.total">Encuentros totales</span>
+    <!-- Hunt card on top: design option 2 ("tarjeta de caza arriba"). -->
+    <section class="hunt" aria-label="Caza actual" data-i18n-aria-label="hunt.current">
+      <div class="hunt-name grow">
+        <span class="label" data-i18n="hunt.current">Caza actual</span>
+        <button id="huntBtn" class="hunt-pick" type="button" aria-haspopup="menu" aria-expanded="false">
+          <span id="huntName">—</span><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 8 L12 16 L19 8 Z"/></svg>
+        </button>
+        <div id="huntMenu" class="menu" role="menu" hidden></div>
+      </div>
+      <div class="hunt-count">
+        <span class="label" data-i18n="hunt.encounters">Encuentros</span>
         <span id="total" class="big">—</span>
       </div>
-      <div class="card">
-        <span class="label" data-i18n="ui.state">Estado</span>
-        <span id="phase" class="phase">—</span>
+      <div class="vrule"></div>
+      <div class="hunt-cal">
+        <span id="calLabel" class="label" data-i18n="hunt.calibration">Calibración</span>
+        <div id="calBar" class="cal-bar" hidden></div>
+        <div id="calLine" class="cal-line">
+          <i id="calDot" class="dot"></i><span id="calText"></span>
+          <button id="recalBtn" class="btn tiny" type="button" data-i18n="hunt.recalibrate">Recalibrar</button>
+        </div>
       </div>
-      <div class="card">
-        <span class="label" data-i18n="ui.rate">Ritmo</span>
-        <span id="rate" class="big">—</span>
-      </div>
-    </div>
-
-    <div id="banner" class="banner" hidden>
-      <strong id="bannerTitle"></strong>
-      <span id="bannerText"></span>
-      <span id="bannerClip" class="clip"></span>
-    </div>
+      <button id="newHuntBtn" class="btn small" type="button" data-i18n="hunt.new">+ Nueva caza</button>
+    </section>
+    <p id="huntMsg" class="hint" hidden></p>
 
     <div class="stage">
-    <div class="video">
-      <img id="live" alt="Imagen en directo de la capturadora" data-i18n-alt="ui.live">
-      <div id="videoMsg" class="video-msg" hidden>
-        <span id="videoText" data-i18n="ui.live">Imagen en directo de la capturadora</span>
-        <button id="retryCap" class="btn small" type="button" hidden data-i18n="ui.retry">Reintentar</button>
+      <div class="video">
+        <img id="live" alt="Imagen en directo de la capturadora" data-i18n-alt="ui.live">
+        <div id="videoMsg" class="video-msg" hidden>
+          <span id="videoText" data-i18n="ui.live">Imagen en directo de la capturadora</span>
+          <button id="retryCap" class="btn small" type="button" hidden data-i18n="ui.retry">Reintentar</button>
+        </div>
+        <span id="screenTag" class="tag" hidden></span>
+        <div id="banner" class="banner" hidden>
+          <strong id="bannerTitle"></strong>
+          <span id="bannerText"></span>
+          <span id="bannerClip" class="clip"></span>
+          <div class="row">
+            <button id="bannerRecal" class="btn small warn" type="button" hidden data-i18n="hunt.recalibrate">Recalibrar</button>
+            <button id="bannerResume" class="btn small" type="button" hidden data-i18n="stop.resume">No es shiny, seguir</button>
+            <span class="grow"></span>
+            <button id="bannerHide" class="btn small ghost" type="button" data-i18n="ui.hide">Ocultar</button>
+          </div>
+          <span id="bannerMsg" class="hint"></span>
+        </div>
       </div>
-      <span id="screenTag" class="tag" hidden></span>
-    </div>
 
-    <!-- Manual pad: laid out on the design canvas first (option 1, "junto al vídeo"). -->
-    <section id="pad" class="pad" aria-label="Mando manual" data-i18n-aria-label="ui.manual_pad">
-      <div class="pad-head">
-        <h2 data-i18n="ui.manual_pad_title">MANDO MANUAL</h2>
-        <span id="padNote" class="hint" data-i18n="ui.pad_only_stopped">Solo con la caza parada</span>
-      </div>
-      <div class="pad-row">
-        <button class="pk shoulder" type="button" data-key="L" aria-label="L">L</button>
-        <div class="pad-sys">
-          <button class="pk round" type="button" data-key="MINUS" aria-label="Menos" data-i18n-aria-label="ui.pad_minus">−</button>
-          <button class="pk round" type="button" data-key="HOME" aria-label="HOME"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 L12 4 L20 11 V20 H4 Z"/></svg></button>
-          <button class="pk round" type="button" data-key="PLUS" aria-label="Más" data-i18n-aria-label="ui.pad_plus">+</button>
+      <div class="side-col">
+        <div class="duo">
+          <div class="card">
+            <span class="label" data-i18n="ui.state">Estado</span>
+            <span id="phase" class="phase">—</span>
+          </div>
+          <div class="card">
+            <span class="label" data-i18n="ui.rate">Ritmo</span>
+            <span id="rate" class="big">—</span>
+          </div>
         </div>
-        <button class="pk shoulder" type="button" data-key="R" aria-label="R">R</button>
+
+        <!-- Manual pad: laid out on the design canvas first (option 1, "junto al vídeo"). -->
+        <section id="pad" class="pad" aria-label="Mando manual" data-i18n-aria-label="ui.manual_pad">
+          <div class="pad-head">
+            <h2 data-i18n="ui.manual_pad_title">MANDO MANUAL</h2>
+            <span id="padNote" class="hint" data-i18n="ui.pad_only_stopped">Solo con la caza parada</span>
+          </div>
+          <div class="pad-row">
+            <button class="pk shoulder" type="button" data-key="L" aria-label="L">L</button>
+            <div class="pad-sys">
+              <button class="pk round" type="button" data-key="MINUS" aria-label="Menos" data-i18n-aria-label="ui.pad_minus">−</button>
+              <button class="pk round" type="button" data-key="HOME" aria-label="HOME"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 L12 4 L20 11 V20 H4 Z"/></svg></button>
+              <button class="pk round" type="button" data-key="PLUS" aria-label="Más" data-i18n-aria-label="ui.pad_plus">+</button>
+            </div>
+            <button class="pk shoulder" type="button" data-key="R" aria-label="R">R</button>
+          </div>
+          <div class="pad-row center">
+            <div class="cross" role="group" aria-label="Cruceta" data-i18n-aria-label="ui.pad_dpad">
+              <span></span><button class="pk dpad" type="button" data-key="UP" aria-label="Arriba" data-i18n-aria-label="ui.pad_up"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5 L20 17 H4 Z"/></svg></button><span></span>
+              <button class="pk dpad" type="button" data-key="LEFT" aria-label="Izquierda" data-i18n-aria-label="ui.pad_left"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 12 L17 4 V20 Z"/></svg></button><span class="hub"></span><button class="pk dpad" type="button" data-key="RIGHT" aria-label="Derecha" data-i18n-aria-label="ui.pad_right"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 12 L7 4 V20 Z"/></svg></button>
+              <span></span><button class="pk dpad" type="button" data-key="DOWN" aria-label="Abajo" data-i18n-aria-label="ui.pad_down"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 19 L4 7 H20 Z"/></svg></button><span></span>
+            </div>
+            <div class="cross" role="group" aria-label="Botones A, B, X, Y" data-i18n-aria-label="ui.pad_face">
+              <span></span><button class="pk face" type="button" data-key="X" aria-label="X">X</button><span></span>
+              <button class="pk face" type="button" data-key="Y" aria-label="Y">Y</button><span></span><button class="pk face primary" type="button" data-key="A" aria-label="A">A</button>
+              <span></span><button class="pk face" type="button" data-key="B" aria-label="B">B</button><span></span>
+            </div>
+          </div>
+          <div class="rule"></div>
+          <div class="pad-macros">
+            <button class="pk macro" type="button" data-key="FLEE" data-i18n="ui.pad_flee">Huir del combate</button>
+            <button class="pk macro" type="button" data-key="CLOSE" data-i18n="ui.pad_close">Cerrar menús (B ×3)</button>
+          </div>
+          <p id="padMsg" class="hint" data-i18n="ui.pad_hint">Cada botón es una pulsación corta en la Switch.</p>
+        </section>
       </div>
-      <div class="pad-row center">
-        <div class="cross" role="group" aria-label="Cruceta" data-i18n-aria-label="ui.pad_dpad">
-          <span></span><button class="pk dpad" type="button" data-key="UP" aria-label="Arriba" data-i18n-aria-label="ui.pad_up"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5 L20 17 H4 Z"/></svg></button><span></span>
-          <button class="pk dpad" type="button" data-key="LEFT" aria-label="Izquierda" data-i18n-aria-label="ui.pad_left"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 12 L17 4 V20 Z"/></svg></button><span class="hub"></span><button class="pk dpad" type="button" data-key="RIGHT" aria-label="Derecha" data-i18n-aria-label="ui.pad_right"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 12 L7 4 V20 Z"/></svg></button>
-          <span></span><button class="pk dpad" type="button" data-key="DOWN" aria-label="Abajo" data-i18n-aria-label="ui.pad_down"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 19 L4 7 H20 Z"/></svg></button><span></span>
-        </div>
-        <div class="cross" role="group" aria-label="Botones A, B, X, Y" data-i18n-aria-label="ui.pad_face">
-          <span></span><button class="pk face" type="button" data-key="X" aria-label="X">X</button><span></span>
-          <button class="pk face" type="button" data-key="Y" aria-label="Y">Y</button><span></span><button class="pk face primary" type="button" data-key="A" aria-label="A">A</button>
-          <span></span><button class="pk face" type="button" data-key="B" aria-label="B">B</button><span></span>
-        </div>
-      </div>
-      <div class="rule"></div>
-      <div class="pad-macros">
-        <button class="pk macro" type="button" data-key="FLEE" data-i18n="ui.pad_flee">Huir del combate</button>
-        <button class="pk macro" type="button" data-key="CLOSE" data-i18n="ui.pad_close">Cerrar menús (B ×3)</button>
-      </div>
-      <p id="padMsg" class="hint" data-i18n="ui.pad_hint">Cada botón es una pulsación corta en la Switch.</p>
-    </section>
-  </div>
+    </div>
 
     <!-- Shiny odds: laid out on the design canvas first (option 2, "panel con curva"). -->
     <section id="odds" class="odds" aria-label="Probabilidad shiny" data-i18n-aria-label="odds.aria">
@@ -176,6 +288,25 @@
     </div>
   </main>
 </div>
+
+<dialog id="newHunt" class="dialog" aria-labelledby="newHuntTitle">
+  <form id="newHuntForm" method="dialog">
+    <h2 id="newHuntTitle" data-i18n="hunt.new_title">Nueva caza</h2>
+    <p class="hint" data-i18n="hunt.new_text">Una caza es un Pokémon con un equipo y un idioma del juego. Se calibra sola en sus 5 primeros encuentros.</p>
+    <label><span data-i18n="hunt.target">Pokémon que buscas</span>
+      <input id="newTarget" class="field" type="text" maxlength="40" required placeholder="Terrakion" autocomplete="off">
+    </label>
+    <label><span data-i18n="hunt.name">Nombre de la caza</span>
+      <input id="newName" class="field" type="text" maxlength="60" placeholder="Terrakion – Tornadus" autocomplete="off">
+    </label>
+    <p id="newHuntMsg" class="hint error"></p>
+    <div class="row end">
+      <button id="newHuntCancel" class="btn small" type="button" data-i18n="ui.cancel">Cancelar</button>
+      <button class="btn small accent" type="submit" value="ok" data-i18n="hunt.create">Crear</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="/ui/app.js"></script>
 </body>
 </html>
