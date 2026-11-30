@@ -22,12 +22,26 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, ClassVar, overload
 
 import cv2
 import numpy as np
+import numpy.typing as npt
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+#: A BGR (or single-channel) uint8 image.
+Image = npt.NDArray[np.uint8]
+#: A boolean mask.
+Mask = npt.NDArray[np.bool_]
+#: A bounding box in pixels: x, y, width, height.
+PixelBox = tuple[int, int, int, int]
+#: A fractional region of the frame: x, y, width, height.
+FractionBox = tuple[float, float, float, float]
 
 # --- PA settings (PokemonSwSh_Settings.cpp / ShinyEncounterDetector.cpp) -------
-DETECTION_BOX = (0.5, 0.05, 0.5, 0.70)  # x, y, w, h fractions
+DETECTION_BOX: FractionBox = (0.5, 0.05, 0.5, 0.70)  # x, y, w, h fractions
 THRESHOLDS = (0xA0, 0xB0, 0xC0, 0xD0)  # R and G both >= this
 BALL_ALPHA, STAR_ALPHA, SQUARE_ALPHA, LINE_ALPHA = 0.4, 0.5, 0.3, 0.3
 DIALOG_ALPHA = 1.2
@@ -37,7 +51,9 @@ STAR_ANGLE_TOL = 10.0
 SQUARE_MAX_DEVIATION = 0.04
 LINE_MIN_WIDTH = 100
 
-DEG = 57.29577951308232
+DEG = 57.29577951308232  # degrees per radian, as PA writes it
+#: Reference frame area the ball/star size limit is scaled from (PA's 1080p).
+REFERENCE_AREA = 1920 * 1080
 
 
 def _cround(x: float) -> float:
@@ -48,9 +64,18 @@ def _cround(x: float) -> float:
 # ----------------------------------------------------------------------------- objects
 @dataclass
 class Obj:
-    """One 4-connected blob, in its own bounding box (PA's WaterfillObject)."""
+    """One 4-connected blob, in its own bounding box (PA's WaterfillObject).
 
-    mask: np.ndarray  # bool, h x w, only this object's pixels
+    Attributes:
+        mask: Boolean ``h x w`` array holding only this object's pixels.
+        min_x: Left edge of the bounding box in the searched image.
+        min_y: Top edge of the bounding box in the searched image.
+        area: Number of pixels in the blob.
+        cx: Centre of gravity, x, in the bounding box's own coordinates.
+        cy: Centre of gravity, y, in the bounding box's own coordinates.
+    """
+
+    mask: Mask
     min_x: int
     min_y: int
     area: int
@@ -58,15 +83,18 @@ class Obj:
     cy: float
 
     @property
-    def width(self):
-        return self.mask.shape[1]
+    def width(self) -> int:
+        """Bounding box width in pixels."""
+        return int(self.mask.shape[1])
 
     @property
-    def height(self):
-        return self.mask.shape[0]
+    def height(self) -> int:
+        """Bounding box height in pixels."""
+        return int(self.mask.shape[0])
 
 
-def find_objects(binary: np.ndarray, min_area: int):
+def find_objects(binary: Mask, min_area: int) -> Iterator[Obj]:
+    """Yield every 4-connected blob of ``binary`` with at least ``min_area`` pixels."""
     n, labels, st, cents = cv2.connectedComponentsWithStats(
         binary.view(np.uint8), connectivity=4
     )
@@ -85,9 +113,9 @@ def find_objects(binary: np.ndarray, min_area: int):
         )
 
 
-def _regions(mask: np.ndarray):
+def _regions(mask: Mask) -> list[tuple[int, float, float]]:
     """Sub-blobs of a mask as (area, cx, cy), in PA's order (by area, ascending)."""
-    n, labels, st, cents = cv2.connectedComponentsWithStats(
+    n, _labels, st, cents = cv2.connectedComponentsWithStats(
         mask.view(np.uint8), connectivity=4
     )
     regs = [
@@ -97,15 +125,23 @@ def _regions(mask: np.ndarray):
     return regs
 
 
-# ----------------------------------------------------------------------------- radial (ball/star)
+# ----------------------------------------------------------------------------- radial: balls and stars
 class Radial:
-    def __init__(self, obj: Obj, screen_area: int):
+    """Ring analysis of a blob, used to tell balls from stars.
+
+    Port of PA's radial-symmetry check: the outer 15 % of the blob (by distance
+    from its centre) is split into sub-regions whose angles are then compared.
+    """
+
+    def __init__(self, obj: Obj, screen_area: int) -> None:
         self.obj = obj
-        self.regions = []
-        self.ring = None
+        self.regions: list[tuple[int, float, float]] = []
+        self.ring: Mask = np.zeros((0, 0), np.bool_)  # only used once regions exist
+        self.cx = 0
+        self.cy = 0
         if obj.area < 20:
             return
-        if obj.area * (1920 * 1080) > 10000 * screen_area:
+        if obj.area * REFERENCE_AREA > 10000 * screen_area:
             return
         stop = int(0.85 * obj.area)
         cx, cy = int(obj.cx), int(obj.cy)
@@ -119,14 +155,15 @@ class Radial:
         self.regions = _regions(self.ring)
         self.cx, self.cy = cx, cy
 
-    def _angles(self, count):
-        out = set()
+    def _angles(self, count: int) -> list[float]:
+        out: set[float] = set()
         for _, rx, ry in self.regions[:count]:
             a = math.atan2(int(ry) - self.cy, int(rx) - self.cx) * DEG
             out.add(a + 360 if a < 0 else a)
         return sorted(out)
 
     def is_ball(self) -> bool:
+        """Whether the ring has four sub-regions on the diagonals of a round blob."""
         if len(self.regions) < 4:
             return False
         o = self.obj
@@ -142,6 +179,7 @@ class Radial:
         return not bool((dist > 2 + distance / 5).any())
 
     def is_star(self) -> bool:
+        """Whether the ring has five sub-regions spaced 72 degrees apart."""
         if len(self.regions) < 5:
             return False
         w, h = self.obj.width, self.obj.height
@@ -167,6 +205,7 @@ class Radial:
 
 # ----------------------------------------------------------------------------- line
 def is_line(obj: Obj, min_pixel_width: int = LINE_MIN_WIDTH) -> bool:
+    """Whether the blob is a long thin sliver, widest near its middle."""
     w, h = obj.width, obj.height
     if w < 5 or h < 5 or w < min_pixel_width:
         return False
@@ -191,11 +230,23 @@ def is_line(obj: Obj, min_pixel_width: int = LINE_MIN_WIDTH) -> bool:
 
 
 # ----------------------------------------------------------------------------- square
-def _norm360(a):
+@overload
+def _norm360(a: float) -> float: ...
+@overload
+def _norm360(a: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]: ...
+def _norm360(a: float | npt.NDArray[np.float64]) -> float | npt.NDArray[np.float64]:
     return np.mod(a, 360.0)
 
 
-def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
+def is_square(  # noqa: C901, PLR0911, PLR0912, PLR0915 - exact port of PA's geometry; not split
+    obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION
+) -> bool:
+    """Whether the blob is a hollow, possibly rotated, square outline.
+
+    Port of PA's ``FilterByHollowSquare``-style geometry: find the four corners
+    as locally furthest points, fit the four edges and compare the residual with
+    ``max_deviation``.
+    """
     w, h = obj.width, obj.height
     if w < 10 or h < 10:
         return False
@@ -205,7 +256,7 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
 
     # --- hole check
     inv = (~m).view(np.uint8)
-    n, labels, st, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
+    _n, labels, st, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
     border = np.unique(
         np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])
     )
@@ -226,7 +277,7 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
     ys, xs = np.nonzero(m)  # raster order, like PA
     pad = np.pad(m, 1)
 
-    def nb(dy, dx):
+    def nb(dy: int, dx: int) -> Mask:
         return pad[ys + 1 + dy, xs + 1 + dx]
 
     dx0, dy0 = xs - cx, ys - cy
@@ -245,7 +296,9 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
     dist = np.sqrt(my[keep].astype(np.float64))
     ang = np.degrees(np.arctan2(py - cy, px - cx))
 
-    by_angle = {}  # first point per exact angle wins (std::map::emplace)
+    by_angle: dict[
+        float, int
+    ] = {}  # first point per exact angle wins (std::map::emplace)
     far0 = None
     best = 0.0
     for i in range(len(px)):
@@ -275,7 +328,8 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
         return False
     f1a = float(_norm360(ang[far1] - a0))
 
-    edge0, edge1 = {}, {}
+    edge0: dict[float, int] = {}
+    edge1: dict[float, int] = {}
     for a in sorted(by_angle):
         i = by_angle[a]
         if (px[i], py[i]) in ((px[far0], py[far0]), (px[far1], py[far1])):
@@ -301,7 +355,7 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
     order = np.argsort(ea, kind="stable")
     ea, ex, ey = ea[order], ex[order].astype(np.float64), ey[order].astype(np.float64)
 
-    def ssq(lo_a, lo_i, hi_a, hi_i):
+    def ssq(lo_a: float, lo_i: int, hi_a: float, hi_i: int) -> float:
         i0, i1 = np.searchsorted(ea, lo_a, "left"), np.searchsorted(ea, hi_a, "left")
         if i1 <= i0:
             return 0.0
@@ -318,7 +372,7 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
         top = slope * (xs_ - x0) - (ys_ - y0)
         return float((top * top).sum() / (slope * slope + 1))
 
-    def tri(i, j):
+    def tri(i: int, j: int) -> float:
         x1, y1, x2, y2 = int(px[i]), int(py[i]), int(px[j]), int(py[j])
         return ((cx - x2) * (y1 - cy) - (cx - x1) * (y2 - cy)) * 0.5
 
@@ -351,44 +405,49 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
 # ----------------------------------------------------------------------------- per frame
 @dataclass
 class SparkleSet:
-    balls: list = field(default_factory=list)
-    stars: list = field(default_factory=list)
-    squares: list = field(default_factory=list)
-    lines: list = field(default_factory=list)
+    """The shapes found in one frame (boxes in frame pixels) and their score."""
+
+    balls: list[PixelBox] = field(default_factory=list)
+    stars: list[PixelBox] = field(default_factory=list)
+    squares: list[PixelBox] = field(default_factory=list)
+    lines: list[PixelBox] = field(default_factory=list)
 
     @property
-    def alpha_square(self):
+    def alpha_square(self) -> float:
+        """Score of squares, plus lines up to the squares' own score."""
         sq = SQUARE_ALPHA * len(self.squares)
         return sq + min(LINE_ALPHA * len(self.lines), sq)
 
     @property
-    def alpha_star(self):
+    def alpha_star(self) -> float:
+        """Score of the stars."""
         return STAR_ALPHA * len(self.stars)
 
     @property
-    def alpha(self):
+    def alpha(self) -> float:
+        """Total score of the frame."""
         return BALL_ALPHA * len(self.balls) + self.alpha_star + self.alpha_square
 
-    def __str__(self):
+    def __str__(self) -> str:
         return (
             f"alpha={self.alpha:.1f} balls={len(self.balls)} stars={len(self.stars)} "
             f"squares={len(self.squares)} lines={len(self.lines)}"
         )
 
 
-def sparkles(frame_bgr: np.ndarray) -> SparkleSet:
+def sparkles(frame_bgr: Image) -> SparkleSet:
     """Best sparkle set over PA's four brightness thresholds, boxes in frame pixels."""
-    H, W = frame_bgr.shape[:2]
+    frame_h, frame_w = frame_bgr.shape[:2]
     x, y, w, h = DETECTION_BOX
-    x0, y0 = int(x * W), int(y * H)
-    crop = frame_bgr[y0 : int((y + h) * H), x0 : int((x + w) * W)]
+    x0, y0 = int(x * frame_w), int(y * frame_h)
+    crop = frame_bgr[y0 : int((y + h) * frame_h), x0 : int((x + w) * frame_w)]
     rg = np.minimum(crop[..., 2], crop[..., 1])  # pixel passes if R and G >= threshold
     best = SparkleSet()
     for th in THRESHOLDS:
         s = SparkleSet()
         for o in find_objects(rg >= th, 20):
             box = (x0 + o.min_x, y0 + o.min_y, o.width, o.height)
-            r = Radial(o, W * H)
+            r = Radial(o, frame_w * frame_h)
             if r.is_ball():
                 s.balls.append(box)
             elif r.is_star():
@@ -405,16 +464,29 @@ def sparkles(frame_bgr: np.ndarray) -> SparkleSet:
 # ----------------------------------------------------------------------------- whole encounter
 @dataclass
 class Verdict:
+    """The outcome of one encounter.
+
+    Attributes:
+        shiny: Whether the encounter should be treated as (maybe) shiny.
+        kind: ``"not_shiny"``, ``"star"``, ``"square"`` or ``"unknown_shiny"``.
+        alpha: Final score, including the dialog-delay bonus.
+        sparkle_alpha: Best single-frame score, without the bonus.
+        star_alpha: Best star score over all frames.
+        square_alpha: Best square (plus line) score over all frames.
+        wild_gap_ms: Time between the two battle dialogs, if it was measured.
+        best_frame: Identifier of the frame with the best star/square score.
+    """
+
     shiny: bool
-    kind: str  # "not_shiny", "star", "square", "unknown_shiny"
+    kind: str
     alpha: float
     sparkle_alpha: float
     star_alpha: float
     square_alpha: float
     wild_gap_ms: float | None
-    best_frame: int | None
+    best_frame: float | None
 
-    def __str__(self):
+    def __str__(self) -> str:
         gap = f"{self.wild_gap_ms:.0f}ms" if self.wild_gap_ms is not None else "?"
         return (
             f"{self.kind} alpha={self.alpha:.2f} (sparkles {self.sparkle_alpha:.2f}, "
@@ -423,25 +495,31 @@ class Verdict:
 
 
 class EncounterTracker:
-    """Feed every frame from the start of the battle until the battle menu shows.
+    """Tracks one encounter's dialogs and sparkles and rules on it.
+
+    Feed every frame from the start of the battle until the battle menu shows.
     Mirrors PA's EncounterDialogTracker + ShinySparkleAggregator.
     """
 
-    BEFORE, WILD, YOURS, POST = range(4)
+    BEFORE: ClassVar[int] = 0
+    WILD: ClassVar[int] = 1
+    YOURS: ClassVar[int] = 2
+    POST: ClassVar[int] = 3
 
-    def __init__(self, start_time: float):
+    def __init__(self, start_time: float) -> None:
         self.state = self.BEFORE
         self.dialog_on = False
         self.end_dialog = start_time
-        self.wild_gap_ms = None
+        self.wild_gap_ms: float | None = None
         self.best_overall = 0.0
         self.best_star = 0.0
         self.best_square = 0.0
         self.best_type = 0.0
-        self.best_frame = None
+        self.best_frame: float | None = None
         self.frames_checked = 0
 
-    def dialog(self, on: bool, t: float):
+    def dialog(self, on: bool, t: float) -> None:  # noqa: FBT001 - called positionally by the runner
+        """Report whether the battle dialog box is showing at time ``t`` (seconds)."""
         if on == self.dialog_on:
             return
         self.dialog_on = on
@@ -455,10 +533,12 @@ class EncounterTracker:
             self.state += 1
 
     @property
-    def in_wild_animation(self):
+    def in_wild_animation(self) -> bool:
+        """True between the first dialog ("A wild ... appeared!") and the second."""
         return self.state == self.WILD
 
-    def add_sparkles(self, s: SparkleSet, frame_id=None):
+    def add_sparkles(self, s: SparkleSet, frame_id: float | None = None) -> None:
+        """Fold one frame's sparkle set into the best scores."""
         self.frames_checked += 1
         self.best_overall = max(self.best_overall, s.alpha)
         self.best_star = max(self.best_star, s.alpha_star)
@@ -467,11 +547,13 @@ class EncounterTracker:
         if self.best_type < t:
             self.best_type, self.best_frame = t, frame_id
 
-    def battle_menu(self, t: float):
+    def battle_menu(self, t: float) -> None:
+        """Report that the battle menu appeared at time ``t``, closing the wild gap."""
         if self.state == self.WILD:
             self.wild_gap_ms = (t - self.end_dialog) * 1000
 
     def verdict(self) -> Verdict:
+        """Combine the best scores and the dialog gap into a final decision."""
         alpha = self.best_overall
         g = self.wild_gap_ms
         if (

@@ -17,11 +17,25 @@ import os
 import pathlib
 import shutil
 import sys
+from typing import Final
 
-FROZEN = bool(getattr(sys, "frozen", False))
-PACKAGE = pathlib.Path(__file__).resolve().parent
-UI = PACKAGE / "ui"
+__all__ = [
+    "CLIPS",
+    "DATA",
+    "FROZEN",
+    "HOME",
+    "LOGS",
+    "PACKAGE",
+    "UI",
+    "WINDOW_PROFILE",
+    "ffmpeg",
+]
 
+FROZEN: Final[bool] = bool(getattr(sys, "frozen", False))
+PACKAGE: Final[pathlib.Path] = pathlib.Path(__file__).resolve().parent
+UI: Final[pathlib.Path] = PACKAGE / "ui"
+
+HOME: pathlib.Path
 if FROZEN:
     HOME = pathlib.Path(sys.executable).resolve().parent
 else:
@@ -29,10 +43,10 @@ else:
         os.environ.get("SOJHUNTER_HOME") or pathlib.Path.cwd()
     ).resolve()
 
-DATA = HOME / "data"
-LOGS = DATA / "logs"
-CLIPS = DATA / "clips"
-WINDOW_PROFILE = DATA / "window-profile"
+DATA: Final[pathlib.Path] = HOME / "data"
+LOGS: Final[pathlib.Path] = DATA / "logs"
+CLIPS: Final[pathlib.Path] = DATA / "clips"
+WINDOW_PROFILE: Final[pathlib.Path] = DATA / "window-profile"
 
 
 def ffmpeg() -> str:
