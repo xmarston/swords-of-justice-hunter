@@ -465,16 +465,21 @@ function renderCatch() {
   }
   $("catchOpen").hidden = phase === "balls";  // after a throw too: a ball can break free
   $("catchPick").hidden = phase !== "balls";
+  $("catchFind").hidden = phase !== "balls" || state.catch_ball === "master";
+  $("catchBall").hidden = phase !== "balls" || state.catch_ball !== "master";
   $("catchDone").hidden = phase !== "thrown";
   $("catchCancel").hidden = phase !== "balls";
-  for (const id of ["catchOpen", "catchLeft", "catchRight", "catchThrow", "catchCancel"]) {
+  for (const id of ["catchOpen", "catchFind", "catchLeft", "catchRight", "catchThrow", "catchCancel"]) {
     $(id).disabled = catchBusy || !state || state.running;
   }
 }
 
 async function catchStep(action) {
   if (catchBusy) return;
-  if (action === "throw" && !confirm(T("catch.confirm_throw"))) return;
+  if (action === "throw") {
+    const master = state && state.catch_ball === "master";
+    if (!confirm(master ? T("catch.confirm_master") : T("catch.confirm_throw"))) return;
+  }
   catchBusy = true;
   renderCatch();
   const r = await api("/api/catch", { action });
@@ -491,6 +496,7 @@ $("bannerCatch").addEventListener("click", () => {
   renderCatch();
 });
 $("catchOpen").addEventListener("click", () => catchStep("open"));
+$("catchFind").addEventListener("click", () => catchStep("find"));
 $("catchLeft").addEventListener("click", () => catchStep("left"));
 $("catchRight").addEventListener("click", () => catchStep("right"));
 $("catchThrow").addEventListener("click", () => catchStep("throw"));

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import cv2
 import numpy as np
 import numpy.typing as npt
 import pytest
@@ -72,6 +75,20 @@ def options_frame(w: int = 640, h: int = 360) -> Image:
     img = blank(w, h)
     paint(img, (0.02, 0.30, 0.06, 0.40), (251, 143, 166))
     return img
+
+
+def ball_list_frame(icon: tuple[int, int, int], w: int = 640, h: int = 360) -> Image:
+    img = blank(w, h, value=30)  # a dark battle background behind the panel
+    for box in d.BALL_LIST_BLACK:
+        paint(img, box, 1)
+    for box in d.BALL_LIST_WHITE:
+        paint(img, box, 254)
+    paint(img, d.BALL_ICON, icon)
+    return img
+
+
+MASTER_ICON = (175, 51, 161)  # BGR, measured on a real frame
+OTHER_ICONS = [(86, 141, 199), (168, 119, 109), (115, 160, 161)]  # Poké, Great, Ultra
 
 
 def classify_frames() -> dict[str, Image]:
@@ -205,3 +222,49 @@ def test_is_red() -> None:
 
 def test_slot_count() -> None:
     assert d.XMENU_SLOT_COUNT == 10
+
+
+# ----------------------------------------------------------------------------- ball list
+@pytest.mark.parametrize(("w", "h"), SIZES)
+def test_ball_list_knows_the_master_ball(w: int, h: int) -> None:
+    assert d.ball_list(ball_list_frame(MASTER_ICON, w, h)) == "master"
+    assert str(d.classify(ball_list_frame(MASTER_ICON, w, h))) == "ball_list:master"
+
+
+@pytest.mark.parametrize("icon", OTHER_ICONS)
+def test_any_other_ball_is_other(icon: tuple[int, int, int]) -> None:
+    assert d.ball_list(ball_list_frame(icon)) == "other"
+
+
+def test_no_other_screen_reads_as_the_ball_list() -> None:
+    for name, img in classify_frames().items():
+        assert d.ball_list(img) is None, name
+
+
+def test_the_ball_list_wins_over_the_battle_menu_behind_it() -> None:
+    # Dark background where the FIGHT pill was, white panel over the other three.
+    img = ball_list_frame(MASTER_ICON)
+    for i, y in enumerate(d.BATTLE_ROWS):
+        paint(img, (0.83, y - 0.034, 0.05, 0.010), 20 if i == 0 else 250)
+    assert d.battle_menu_cursor(img) == "fight"
+    assert str(d.classify(img)) == "ball_list:master"
+
+
+FRAMES = Path(__file__).parent / "frames"
+
+
+@pytest.mark.parametrize(
+    ("name", "screen"),
+    [
+        ("battle_menu_fight", "battle_menu:fight"),
+        ("ball_list_poke", "ball_list:other"),
+        ("ball_list_great", "ball_list:other"),
+        ("ball_list_ultra", "ball_list:other"),
+        # This one used to read as the battle menu (FIGHT selected).
+        ("ball_list_master", "ball_list:master"),
+    ],
+)
+def test_real_catch_frames(name: str, screen: str) -> None:
+    img = cv2.imread(str(FRAMES / f"{name}.jpg"))
+    assert img is not None
+    assert str(d.classify(img)) == screen

@@ -898,6 +898,7 @@ def test_flee_gives_up_when_the_cursor_never_gets_there(pad, monkeypatch):
 def catching(pad, monkeypatch, tmp_path):
     """A shiny stop on screen, video on, and a scripted series of screens."""
     monkeypatch.setattr(state, "CATCH_SETTLE", 0)
+    monkeypatch.setattr(state, "FIND_SETTLE", 0)
     monkeypatch.setattr(state, "CATCH_FRAMES", tmp_path / "catch")
     pad.cap = types.SimpleNamespace(alive=True, latest_jpeg=lambda: (1, 1.0, b"jpg"))
     pad.on_event(
@@ -910,13 +911,15 @@ def catching(pad, monkeypatch, tmp_path):
 
 def test_catch_open_pick_and_throw(catching):
     # X on the battle menu, then the ball list stays up for the next presses.
-    catching.screens = ["battle_menu:fight", "other"]
+    catching.screens = ["battle_menu:fight", "ball_list:other"]
     assert catching.catch("open") == (True, t("catch.opened"))
     assert catching.state()["catch"] == "balls"
-    catching.screens = ["other", "other", "other", "other"]
+    assert catching.state()["catch_ball"] == "other"
+    catching.screens = ["ball_list:other"] * 3 + ["ball_list:master"]
     assert catching.catch("right")[0]
     assert catching.catch("left")[0]
-    catching.screens = ["other", "other"]
+    assert catching.state()["catch_ball"] == "master"
+    catching.screens = ["ball_list:master", "other"]
     assert catching.catch("throw") == (True, t("catch.thrown"))
     assert catching.presses == ["X", "RIGHT", "LEFT", "A"]
     assert catching.catch_phase == "thrown"
@@ -948,8 +951,9 @@ def test_x_only_on_the_battle_menu(catching, screen):
     assert catching.presses == []
 
 
-def test_a_list_that_did_not_open_is_reported(catching):
-    catching.screens = ["battle_menu:fight", "battle_menu:fight"]
+@pytest.mark.parametrize("after", ["battle_menu:fight", "other", ""])
+def test_a_list_that_did_not_open_is_reported(catching, after):
+    catching.screens = ["battle_menu:fight", after]
     assert catching.catch("open") == (False, t("catch.not_opened"))
     assert catching.catch_phase is None
     catching.screens = ["battle_menu:fight"]
@@ -983,15 +987,57 @@ def test_no_ball_press_after_the_battle(catching):
     assert catching.presses == []
 
 
+@pytest.mark.parametrize("action", ["throw", "cancel", "left", "right", "find"])
+def test_no_ball_press_on_a_screen_that_is_not_the_list(catching, action):
+    catching.catch_phase = "balls"
+    catching.screens = ["other"]
+    assert catching.catch(action) == (False, t("catch.no_list"))
+    assert catching.catch_phase == "balls"
+    assert catching.presses == []
+
+
+def test_find_steps_right_until_the_master_ball(catching):
+    catching.catch_phase = "balls"
+    catching.screens = ["ball_list:other"] * 3 + ["ball_list:master"]
+    assert catching.catch("find") == (True, t("catch.found"))
+    assert catching.presses == ["RIGHT"] * 3
+    assert catching.state()["catch_ball"] == "master"
+
+
+def test_find_does_not_press_when_the_master_ball_is_already_picked(catching):
+    catching.catch_phase = "balls"
+    catching.screens = ["ball_list:master"]
+    assert catching.catch("find") == (True, t("catch.found"))
+    assert catching.presses == []
+
+
+def test_find_gives_up_after_a_full_turn(catching):
+    catching.catch_phase = "balls"
+    catching.screens = ["ball_list:other"] * (state.FIND_MAX + 1)
+    assert catching.catch("find") == (False, t("catch.no_master"))
+    assert catching.presses == ["RIGHT"] * state.FIND_MAX
+
+
+@pytest.mark.parametrize(
+    ("lost", "phase"), [("battle_menu:run", None), ("other", "balls")]
+)
+def test_find_stops_when_the_list_goes(catching, lost, phase):
+    catching.catch_phase = "balls"
+    catching.screens = ["ball_list:other", "ball_list:other", lost]
+    assert catching.catch("find") == (False, t("catch.lost_list"))
+    assert catching.presses == ["RIGHT", "RIGHT"]
+    assert catching.catch_phase == phase
+
+
 def test_after_a_throw_the_balls_can_open_again(catching):
     catching.catch_phase = "thrown"
-    catching.screens = ["battle_menu:fight", "other"]
+    catching.screens = ["battle_menu:fight", "ball_list:other"]
     assert catching.catch("open") == (True, t("catch.opened"))
 
 
 def test_a_catch_press_right_after_a_reset_says_so(catching):
     catching.fresh_reset = True
-    catching.screens = ["battle_menu:fight", "other"]
+    catching.screens = ["battle_menu:fight", "ball_list:other"]
     ok, msg = catching.catch("open")
     assert ok
     assert msg.endswith(t("manual.first_press"))
@@ -999,7 +1045,7 @@ def test_a_catch_press_right_after_a_reset_says_so(catching):
 
 def test_cancel_presses_b_once(catching):
     catching.catch_phase = "balls"
-    catching.screens = ["other", "battle_menu:fight"]
+    catching.screens = ["ball_list:other", "battle_menu:fight"]
     assert catching.catch("cancel") == (True, t("catch.cancelled"))
     assert catching.presses == ["B"]
     assert catching.catch_phase is None
