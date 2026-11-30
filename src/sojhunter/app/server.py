@@ -1,36 +1,141 @@
-"""Web routes for the UI (ui/) and its JSON API. All logic lives in state.App."""
+"""Web routes for the UI (ui/) and its JSON API. All logic lives in state.App.
+
+The server only talks to this PC's own browser (and to phones on the LAN when that is
+switched on), so every request is checked first: see `make_server`.
+"""
 
 from __future__ import annotations
 
+import logging
+import re
 import threading
 import time
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import serial.tools.list_ports
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from sojhunter import APP_NAME, i18n, notify
-from sojhunter import settings as cfg
+from sojhunter.app.state import lan_ip
 from sojhunter.hunt.runner import NEAR_MISS_KEEP, list_near_misses
 from sojhunter.i18n import t
 from sojhunter.paths import CLIPS, UI
 from sojhunter.vision.capture import list_capture_devices
-from sojhunter.app.state import App
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from sojhunter.app.state import App
+
+log = logging.getLogger(__name__)
+
+STREAM_FPS = 15
+HTTP_DEFAULT_PORT = 80
+LOCAL_NAMES = frozenset({"127.0.0.1", "localhost"})
+HOST_RE = re.compile(r"^(?P<name>[a-z0-9.-]+)(?::(?P<port>\d{1,5}))?$")
+
+Reply = Response | tuple[Response, int] | tuple[str, int]
+
+
+class BadBodyError(Exception):
+    """The request body is not the JSON object the route needs."""
+
+
+def _json_body() -> dict[str, Any]:
+    """The JSON object the request carries, else BadBodyError (a 400).
+
+    The Content-Type is not checked: the UI's other POSTs (start, stop, bye) have no body.
+    """
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        raise BadBodyError
+    return body
+
+
+def _answer(result: tuple[bool, str], *, status_bad: int = 409) -> Reply:
+    """The JSON reply for an action's (ok, message): 200, or `status_bad` if it failed."""
+    ok, message = result
+    return jsonify({"ok": ok, "message": message}), (200 if ok else status_bad)
+
+
+def host_allowed(app: object, host: str) -> bool:
+    """Whether `host` (a Host header) names this server.
+
+    127.0.0.1 and localhost on the app's port, and the PC's LAN address when the LAN
+    option is on. A bare fake without `http_port` is not held to a port.
+    """
+    m = HOST_RE.match(host.lower())
+    if not m:
+        return False
+    expected = getattr(app, "http_port", None)
+    port = int(m["port"]) if m["port"] else HTTP_DEFAULT_PORT
+    if expected is not None and port != expected:
+        return False
+    if m["name"] in LOCAL_NAMES:
+        return True
+    settings = getattr(app, "settings", None) or {}
+    return bool(settings.get("lan")) and m["name"] == lan_ip()
+
+
+def origin_matches(origin: str, host: str) -> bool:
+    """Whether an Origin header is this very server (same scheme://host:port as Host)."""
+    parts = urlsplit(origin)
+    return parts.scheme in ("http", "https") and parts.netloc.lower() == host.lower()
 
 
 def make_server(app: App) -> Flask:
+    """The Flask app serving the UI and the API for `app`.
+
+    Every request must carry a Host naming this server and, if it has an Origin, one
+    that matches the Host. That keeps other web pages (cross-site requests) and DNS
+    rebinding from driving the hunt. No Content-Type is required.
+    """
     web = Flask(__name__, static_folder=None)
     web.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # always revalidate the UI files
 
+    @web.before_request
+    def guard() -> Response | None:
+        host = request.headers.get("Host", "")
+        origin = request.headers.get("Origin")
+        if not host_allowed(app, host) or (
+            origin is not None and not origin_matches(origin, host)
+        ):
+            log.warning(
+                "refused %s %s (Host %r, Origin %r)",
+                request.method,
+                request.path,
+                host,
+                origin,
+            )
+            return Response("forbidden", status=403, mimetype="text/plain")
+        return None
+
+    @web.errorhandler(BadBodyError)
+    def bad_body(_: BadBodyError) -> Reply:
+        return jsonify({"ok": False, "message": t("settings.bad_body")}), 400
+
+    _pages(web)
+    _state_routes(web, app)
+    _hunt_actions(web, app)
+    _config_actions(web, app)
+    _video(web, app)
+    return web
+
+
+def _pages(web: Flask) -> None:
+    """The UI's files and the near-miss clips."""
+
     @web.get("/")
-    def index():
+    def index() -> Response:
         return send_from_directory(UI, "index.html")
 
     @web.get("/ui/<path:name>")
-    def static_files(name):
+    def static_files(name: str) -> Response:
         return send_from_directory(UI, name)
 
     @web.get("/clips/<name>")
-    def clip(name):
+    def clip(name: str) -> Response:
         # Only the app's own clips: a plain file name, no folders.
         if (
             not name.endswith(".mp4")
@@ -42,7 +147,7 @@ def make_server(app: App) -> Flask:
         return send_from_directory(CLIPS, name, mimetype="video/mp4")
 
     @web.get("/api/near-misses")
-    def api_near_misses():
+    def api_near_misses() -> Response:
         return jsonify(
             {
                 "clips": list_near_misses(CLIPS) if CLIPS.is_dir() else [],
@@ -51,16 +156,20 @@ def make_server(app: App) -> Flask:
         )
 
     @web.get("/favicon.ico")
-    def favicon():
+    def favicon() -> Response:
         return send_from_directory(UI, "icon.ico")
 
+
+def _state_routes(web: Flask, app: App) -> None:
+    """What the UI reads: state, texts, options."""
+
     @web.get("/api/state")
-    def api_state():
-        app.last_seen = time.monotonic()
+    def api_state() -> Response:
+        app.window_polled()
         return jsonify(app.state())
 
     @web.get("/api/i18n")
-    def api_i18n():
+    def api_i18n() -> Response:
         return jsonify(
             {
                 "lang": i18n.language(),
@@ -70,22 +179,25 @@ def make_server(app: App) -> Flask:
         )
 
     @web.post("/api/bye")
-    def api_bye():
-        app.bye_at = time.monotonic()
-        return ("", 204)
+    def api_bye() -> Reply:
+        app.window_said_bye()
+        return "", 204
+
+
+def _hunt_actions(web: Flask, app: App) -> None:
+    """What the UI does to the hunt, the controller and the capture card."""
 
     @web.post("/api/start")
-    def api_start():
-        ok, msg = app.start()
-        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+    def api_start() -> Reply:
+        return _answer(app.start())
 
     @web.post("/api/stop")
-    def api_stop():
+    def api_stop() -> Response:
         app.stop()
         return jsonify({"ok": True})
 
     @web.get("/api/options")
-    def api_options():
+    def api_options() -> Response:
         return jsonify(
             {
                 "ports": [
@@ -98,136 +210,82 @@ def make_server(app: App) -> Flask:
             }
         )
 
-    @web.post("/api/settings")
-    def api_settings():
-        body = request.get_json(force=True) or {}
-        new = dict(app.settings)
-        for k in ("port", "capture"):
-            if k in body and not app.running:
-                new[k] = str(body[k])
-        for k in (
-            "beep",
-            "save_clip",
-            "switch_capture",
-            "lan",
-            "setup_done",
-            "near_miss_clips",
-        ):
-            if k in body:
-                new[k] = bool(body[k])
-        if "camp_slot" in body and not app.running:
-            try:
-                slot = int(body["camp_slot"])
-            except (TypeError, ValueError):
-                slot = -1
-            if not 0 <= slot <= 9:
-                return jsonify({"ok": False, "message": t("settings.camp_range")}), 400
-            new["camp_slot"] = slot
-        for k in ("max_encounters", "discord_every"):
-            if k in body:
-                try:
-                    v = int(body[k]) if body[k] not in (None, "") else None
-                except (TypeError, ValueError):
-                    v = None
-                new[k] = v if v and v > 0 else (None if k == "max_encounters" else 0)
-        if "near_miss_at" in body:
-            lo, hi = cfg.NEAR_MISS_RANGE
-            try:
-                v = round(float(body["near_miss_at"]), 2)
-            except (TypeError, ValueError):
-                v = -1.0
-            if not lo <= v <= hi:
-                comma = (
-                    (lambda x: str(x).replace(".", ","))
-                    if i18n.language() == "es"
-                    else str
-                )
-                msg = t("settings.near_miss_range", low=comma(lo), high=comma(hi))
-                return jsonify({"ok": False, "message": msg}), 400
-            new["near_miss_at"] = v
-        if "discord_webhook" in body:
-            wh = str(body["discord_webhook"]).strip()
-            if wh and not wh.startswith("https://discord.com/api/webhooks/"):
-                return jsonify({"ok": False, "message": t("settings.bad_webhook")}), 400
-            new["discord_webhook"] = wh
-        if "language" in body:
-            lang = body["language"]
-            if lang not in ("", *i18n.LANGUAGES):
-                return jsonify(
-                    {"ok": False, "message": t("settings.bad_language")}
-                ), 400
-            new["language"] = lang
-        capture_changed = new["capture"] != app.settings["capture"]
-        app.settings = cfg.save(new)
-        i18n.set_language(app.settings["language"])
-        if app.hunter:
-            app.hunter.save_clip = app.settings["save_clip"]
-            app.hunter.switch_capture = app.settings["switch_capture"]
-            app.hunter.max_encounters = app.settings["max_encounters"] or None
-            app.hunter.near_miss_at = cfg.near_miss_at(app.settings)
-        if capture_changed:
-            threading.Thread(target=app.restart_capture, daemon=True).start()
-        return jsonify({"ok": True})
-
-    @web.get("/api/profiles")
-    def api_profiles():
-        return jsonify({"current": app.profile.id, "profiles": app.profile_list()})
-
-    @web.post("/api/profiles")
-    def api_new_profile():
-        body = request.get_json(force=True) or {}
-        ok, msg = app.new_profile(
-            str(body.get("name", "")), str(body.get("target", ""))
-        )
-        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
-
-    @web.post("/api/profiles/select")
-    def api_select_profile():
-        ok, msg = app.select_profile(
-            str((request.get_json(force=True) or {}).get("id", ""))
-        )
-        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
-
-    @web.post("/api/profiles/recalibrate")
-    def api_recalibrate():
-        ok, msg = app.recalibrate()
-        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
-
     @web.post("/api/press")
-    def api_press():
-        key = str((request.get_json(force=True) or {}).get("key", ""))
-        ok, msg = app.manual_press(key)
-        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+    def api_press() -> Reply:
+        return _answer(app.manual_press(str(_json_body().get("key", ""))))
 
     @web.post("/api/resume")
-    def api_resume():
-        ok, msg = app.resume()
-        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+    def api_resume() -> Reply:
+        return _answer(app.resume())
 
     @web.post("/api/check-pad")
-    def api_check_pad():
+    def api_check_pad() -> Response:
         threading.Thread(
             target=app.check_pad, kwargs={"fix": True}, daemon=True
         ).start()
         return jsonify({"ok": True})
 
+    @web.post("/api/retry-capture")
+    def api_retry_capture() -> Response:
+        app.restart_capture()
+        return jsonify({"ok": app.cap is not None, "message": app.cap_error})
+
+
+def _config_actions(web: Flask, app: App) -> None:
+    """Settings, profiles and the Discord test."""
+
+    @web.post("/api/settings")
+    def api_settings() -> Reply:
+        ok, message = app.update_settings(_json_body())
+        if not ok:
+            return jsonify({"ok": False, "message": message}), 400
+        return jsonify({"ok": True})
+
+    @web.get("/api/profiles")
+    def api_profiles() -> Response:
+        return jsonify({"current": app.profile.id, "profiles": app.profile_list()})
+
+    @web.post("/api/profiles")
+    def api_new_profile() -> Reply:
+        body = _json_body()
+        return _answer(
+            app.new_profile(str(body.get("name", "")), str(body.get("target", "")))
+        )
+
+    @web.post("/api/profiles/select")
+    def api_select_profile() -> Reply:
+        return _answer(app.select_profile(str(_json_body().get("id", ""))))
+
+    @web.post("/api/profiles/recalibrate")
+    def api_recalibrate() -> Reply:
+        return _answer(app.recalibrate())
+
     @web.post("/api/test-discord")
-    def api_test_discord():
+    def api_test_discord() -> Reply:
         ok, info = notify.send(
             app.settings["discord_webhook"],
             t("discord.test_title", app=APP_NAME),
             t("discord.test_text"),
             wait=True,
         )
-        return jsonify({"ok": ok, "message": info}), (200 if ok else 502)
+        return _answer((ok, info), status_bad=502)
 
-    @web.post("/api/retry-capture")
-    def api_retry_capture():
-        app.restart_capture()
-        return jsonify({"ok": app.cap is not None, "message": app.cap_error})
+
+def _frame_or_none(app: App) -> bytes | None:
+    """The newest frame; one that cannot be encoded is logged and skipped."""
+    try:
+        return app.frame_jpeg()
+    except Exception:
+        log.exception("could not encode a frame")
+        time.sleep(1)
+        return None
+
+
+def _video(web: Flask, app: App) -> None:
+    """The live view."""
 
     @web.get("/snapshot.jpg")
-    def snapshot():
+    def snapshot() -> Response:
         data = app.frame_jpeg()
         if not data:
             return Response(status=503)
@@ -236,15 +294,15 @@ def make_server(app: App) -> Flask:
         )
 
     @web.get("/stream.mjpg")
-    def stream():
-        def gen():
+    def stream() -> Response:
+        def gen() -> Iterator[bytes]:
             last = None
             while True:
                 cap = app.cap
                 idx = cap.latest_jpeg()[0] if cap and cap.alive else None
                 if idx is not None and idx != last:
                     last = idx
-                    data = app.frame_jpeg()
+                    data = _frame_or_none(app)
                     if data:
                         yield (
                             b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
@@ -253,12 +311,10 @@ def make_server(app: App) -> Flask:
                             + data
                             + b"\r\n"
                         )
-                time.sleep(1 / 15)
+                time.sleep(1 / STREAM_FPS)
 
         return Response(
             gen(),
             mimetype="multipart/x-mixed-replace; boundary=frame",
             headers={"Cache-Control": "no-store"},
         )
-
-    return web

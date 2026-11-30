@@ -1,20 +1,16 @@
-"""
-Translations: both languages have the same keys and placeholders, every key used by the code
+"""Translations: both languages have the same keys and placeholders, every key the code uses
 exists, and t() formats and falls back.
-
-    python -m pytest tests -q        or        python tests/test_i18n.py
 """
+
+from __future__ import annotations
 
 import json
 import pathlib
 import re
-import sys
-
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
 
 from sojhunter import i18n
 
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "sojhunter"
 ES = json.loads((SRC / "locales" / "es.json").read_text(encoding="utf-8"))
 EN = json.loads((SRC / "locales" / "en.json").read_text(encoding="utf-8"))
@@ -78,34 +74,42 @@ def test_same_placeholders():
 
 
 def test_no_empty_texts():
-    assert all(v.strip() for v in ES.values()) and all(v.strip() for v in EN.values())
+    assert all(v.strip() for v in ES.values())
+    assert all(v.strip() for v in EN.values())
 
 
-def test_t_formats_and_falls_back():
+def test_t_formats():
     i18n.set_language("es")
     assert i18n.t("pad.in_use", port="COM5") == "En uso por la caza (COM5)."
     i18n.set_language("en")
     assert i18n.t("pad.in_use", port="COM5") == "In use by the hunt (COM5)."
     assert i18n.language() == "en"
     assert i18n.t("no.such.key") == "no.such.key"
-    assert (
-        i18n.t("pad.in_use") == EN["pad.in_use"]
-    )  # missing placeholder: text left as is
-    # A key missing from the active language falls back to English.
-    i18n._table("es")["test.only_en"] = "only {x}"
-    i18n._table("en")["test.only_en"] = "only {x}"
-    try:
-        del i18n._table("es")["test.only_en"]
-        i18n.set_language("es")
-        assert i18n.t("test.only_en", x=1) == "only 1"
-        assert i18n.strings()["test.only_en"] == "only {x}"
-    finally:
-        i18n._table("en").pop("test.only_en", None)
-        i18n._table("es").pop("test.only_en", None)
+    # A missing placeholder leaves the text as it is.
+    assert i18n.t("pad.in_use") == EN["pad.in_use"]
+
+
+def test_a_key_missing_from_the_language_falls_back_to_english(monkeypatch):
+    monkeypatch.setitem(
+        i18n._tables, "en", {**i18n._table("en"), "test.only_en": "only {x}"}
+    )
+    monkeypatch.setitem(i18n._tables, "es", dict(i18n._table("es")))
+    i18n.set_language("es")
+    assert i18n.t("test.only_en", x=1) == "only 1"
+    assert i18n.strings()["test.only_en"] == "only {x}"
+
+
+def test_a_missing_locale_file_is_logged_and_empty(monkeypatch, caplog):
+    monkeypatch.setattr(i18n, "_tables", {})
+    monkeypatch.setattr(i18n, "LOCALES", pathlib.Path("no-such-folder"))
+    with caplog.at_level("ERROR", logger="sojhunter.i18n"):
+        assert i18n.t("ui.start") == "ui.start"
+    assert "cannot load locale" in caplog.text
 
 
 def test_set_language():
-    assert i18n.set_language("es") == "es" and i18n.language() == "es"
+    assert i18n.set_language("es") == "es"
+    assert i18n.language() == "es"
     assert i18n.set_language("en") == "en"
     assert i18n.set_language("") == i18n.system_language()
     assert i18n.set_language("xx") == i18n.system_language()
@@ -123,7 +127,8 @@ def test_code_keys_exist():
     missing = {k: sorted(v) for k, v in used.items() if k not in ES or k not in EN}
     assert not missing, missing
     for key in DYNAMIC:
-        assert key in ES and key in EN, key
+        assert key in ES, key
+        assert key in EN, key
 
 
 def test_html_keys_exist():
@@ -151,16 +156,3 @@ def test_spanish_html_matches_es_json():
     html = (SRC / "ui" / "index.html").read_text(encoding="utf-8")
     for key, text in re.findall(r'data-i18n="([^"]+)"[^>]*>([^<]+)<', html):
         assert ES[key] == text.strip(), (key, ES[key], text)
-
-
-if __name__ == "__main__":
-    fails = 0
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            try:
-                fn()
-                print("ok  ", name)
-            except AssertionError as e:
-                fails += 1
-                print("FAIL", name, e)
-    sys.exit(1 if fails else 0)
