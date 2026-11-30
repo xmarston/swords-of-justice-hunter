@@ -1,7 +1,7 @@
 """
 Hunt profiles: what is being hunted and how its battle intro normally looks.
 
-A profile is one target with one team in one game language, e.g. "Cobalion – Tornadus".
+A profile is one target with one lead Pokémon, e.g. "Cobalion – Tornadus".
 It stores the encounter count and the calibrated dialog timings that the judge compares
 every encounter with (see encounter.py). A new profile has no timings: its first
 CALIBRATION_ENCOUNTERS normal encounters measure them.

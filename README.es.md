@@ -34,8 +34,8 @@ puede avisar por Discord.
   SerialPrograms como mando de tu Switch y enchufado al PC por USB.
 - Windows 10 u 11.
 - En el juego: ponte delante del Pokémon de forma que al salir del campamento empiece el
-  combate. Vale cualquier equipo; el Pokémon que va delante y el idioma del juego solo
-  cambian los tiempos, y eso lo mide la calibración.
+  combate. Vale cualquier equipo y cualquier idioma del juego; el Pokémon que va delante y
+  el idioma solo cambian los tiempos, y eso lo mide la calibración.
 
 ## Instalación
 
@@ -68,8 +68,8 @@ Después crea tu primera **caza**: el Pokémon que buscas y un nombre, por ejemp
   encuentros de una caza nueva la **calibran**: tienen que verse normales y coincidir entre sí.
 - **Parar** nunca pulsa nada más en la Switch.
 - Cuando para por algo raro, mira la pantalla. Si es shiny, captúralo. Si no lo es,
-  **No es shiny, seguir** huye y vuelve a empezar. Si has cambiado el Pokémon que va delante o
-  el idioma del juego, **Recalibrar** vuelve a medir los diálogos.
+  **No es shiny, seguir** huye y vuelve a empezar. Si has cambiado el Pokémon que va delante,
+  **Recalibrar** vuelve a medir los diálogos.
 - El **mando manual** manda pulsaciones sueltas con la caza parada, más "Huir del combate" y
   "Cerrar menús".
 - **Probabilidad shiny** muestra la probabilidad de haberlo visto ya, con y sin amuleto iris.
@@ -77,8 +77,8 @@ Después crea tu primera **caza**: el Pokémon que buscas y un nombre, por ejemp
   captura de pantalla y vídeo) y, si quieres, cada N encuentros.
 - **Ver desde el móvil** sirve la página en tu red local.
 
-Una caza es un Pokémon con un equipo y un idioma del juego. Ten una caza por combinación y
-cambia entre ellas desde la tarjeta de arriba.
+Una caza es el Pokémon que buscas con un Pokémon concreto al frente de tu equipo. Ten una
+caza por combinación y cambia entre ellas desde la tarjeta de arriba.
 
 ## Problemas frecuentes
 
@@ -87,7 +87,7 @@ cambia entre ellas desde la tarjeta de arriba.
 | "No puedo abrir COMx" | SerialPrograms (u otro programa) tiene el puerto. Ciérralo. |
 | El ESP32 responde pero la Switch no lo ve | Pulsa **Comprobar**: la app lo reinicia desde el PC. Si no basta, desenchufa el ESP32 y vuelve a enchufarlo. |
 | "La capturadora está ocupada" | Cierra OBS o lo que esté mostrando la capturadora y pulsa **Reintentar**. |
-| Para porque un diálogo dura unas décimas más o menos | Has cambiado el Pokémon de delante o el idioma del juego: **Recalibrar**. |
+| Para porque un diálogo dura unas décimas más o menos | Has cambiado el Pokémon de delante: **Recalibrar**. |
 | Para nada más empezar: "hay un combate en pantalla que no he visto empezar" | Ya había un combate en pantalla. Termínalo o huye, y luego empieza. |
 
 Los logs están en `data/logs`, un fichero por día.

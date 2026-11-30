@@ -124,7 +124,7 @@ def test_shiny_delay_stops():
 
 
 def test_other_lead_pokemon_asks_to_recalibrate():
-    # "Go! <lead>!" takes longer with another lead (or language): stop, and say why it may be.
+    # "Go! <lead>!" takes longer with another lead: stop, and say why it may be.
     r = judge(CLEAR, dialog2=3.1)
     assert not r.flee and r.recalibrate, r.reasons
 

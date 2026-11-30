@@ -34,8 +34,8 @@ post to Discord.
   SerialPrograms as a controller for your Switch and plugged into the PC over USB.
 - Windows 10 or 11.
 - In the game: stand in front of the Pokémon so that leaving camp starts the battle. Any
-  team works; the lead Pokémon and the game language only change the timings, which the
-  calibration measures.
+  team and any game language work; the lead Pokémon and the language only change the
+  timings, which the calibration measures.
 
 ## Install
 
@@ -68,8 +68,8 @@ Then create your first **hunt**: the Pokémon you are after and a name, for exam
   hunt **calibrate** it: they must all look normal and agree with each other.
 - **Stop** never presses anything else on the Switch.
 - When it stops on something odd, look at the screen. If it is a shiny, catch it. If it is
-  not, **Not shiny, carry on** runs away and starts again. If you changed your lead Pokémon
-  or the game language, **Recalibrate** measures the dialogs again.
+  not, **Not shiny, carry on** runs away and starts again. If you changed your lead Pokémon,
+  **Recalibrate** measures the dialogs again.
 - The **manual controller** sends single presses while the hunt is stopped, plus "Run from
   battle" and "Close menus".
 - **Shiny odds** shows the chance of having seen it by now, with and without the Shiny Charm.
@@ -77,8 +77,8 @@ Then create your first **hunt**: the Pokémon you are after and a name, for exam
   and the clip) and, if you want, every N encounters.
 - **View from your phone** serves the page on your local network.
 
-One hunt is one Pokémon with one team and one game language. Keep a hunt per combination
-and switch between them from the card at the top.
+One hunt is the Pokémon you are after with one particular lead Pokémon. Keep a hunt per
+combination and switch between them from the card at the top.
 
 ## Troubleshooting
 
@@ -87,7 +87,7 @@ and switch between them from the card at the top.
 | "Can't open COMx" | SerialPrograms (or another program) has the port. Close it. |
 | The ESP32 answers but the Switch does not see it | Press **Check**: the app restarts it from the PC. If that fails, unplug the ESP32 and plug it back in. |
 | "The capture card is busy" | Close OBS or anything else showing the card, then **Retry**. |
-| It stops with a dialog length off by a few tenths | You changed the lead Pokémon or the game language: **Recalibrate**. |
+| It stops with a dialog length off by a few tenths | You changed the lead Pokémon: **Recalibrate**. |
 | It stops at once: "a battle is on screen that I didn't see start" | A battle was already on screen. Finish or run from it, then start. |
 
 Logs are in `data/logs`, one file per day.

@@ -71,7 +71,7 @@ class Result:
     sparkle_at: float | None = None   # seconds after the white flash
     extra_dialogs: int = 0            # dialogs after dialog 2 (weather, abilities)
     # Only the dialog lengths are off, and nothing points at a shiny: most likely the lead
-    # Pokémon or the game language changed since the profile was calibrated.
+    # Pokémon changed since the profile was calibrated (a save's game language is fixed).
     recalibrate: bool = False
 
     def summary(self) -> str:
