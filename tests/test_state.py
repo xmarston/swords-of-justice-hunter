@@ -474,7 +474,8 @@ class FakeHunter:
         self.runs = 0
         FakeHunter.instances.append(self)
 
-    def run(self, stop, _cap):
+    def run(self, stop, cap):  # same signature as Hunter.run (called with cap=)
+        del cap
         self.runs += 1
         stop.wait(10)
 
@@ -488,7 +489,10 @@ def ready(app, monkeypatch):
     monkeypatch.setattr(app, "ensure_capture", lambda: True)
     monkeypatch.setattr(app, "check_pad", lambda **_kw: setattr(app, "pad", OK_PAD))
     started: list[Any] = []
-    app.alerts = types.SimpleNamespace(started=lambda *a, **k: started.append((a, k)))  # type: ignore[assignment]
+    app.alerts = types.SimpleNamespace(  # type: ignore[assignment]
+        started=lambda *a, **k: started.append((a, k)),
+        stopped=lambda *_a, **_k: None,
+    )
     yield app
     app.stop()
     if app.thread:
