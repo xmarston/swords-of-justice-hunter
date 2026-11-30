@@ -81,8 +81,8 @@ def read_jpegs(stream, latest: LatestFrame):
                 if start:
                     del buf[:start]
                 break
-            latest.put(bytes(buf[start:end + 2]))
-            del buf[:end + 2]
+            latest.put(bytes(buf[start : end + 2]))
+            del buf[: end + 2]
 
 
 def serve_preview(latest: LatestFrame, port: int):
@@ -95,7 +95,9 @@ def serve_preview(latest: LatestFrame, port: int):
         def do_GET(self):
             if self.path.startswith("/stream.mjpg"):
                 self.send_response(200)
-                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                self.send_header(
+                    "Content-Type", "multipart/x-mixed-replace; boundary=frame"
+                )
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 last = -1
@@ -104,8 +106,13 @@ def serve_preview(latest: LatestFrame, port: int):
                         last, jpg = latest.wait(last)
                         if jpg is None:
                             continue
-                        self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
-                                         + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n")
+                        self.wfile.write(
+                            b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                            + str(len(jpg)).encode()
+                            + b"\r\n\r\n"
+                            + jpg
+                            + b"\r\n"
+                        )
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     return
             else:
@@ -133,12 +140,18 @@ def lan_ip():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--video", required=True, help="DirectShow video device (the capture card)")
+    ap.add_argument(
+        "--video", required=True, help="DirectShow video device (the capture card)"
+    )
     ap.add_argument("--audio", default="", help="DirectShow audio device (optional)")
     ap.add_argument("--seconds", type=float, default=0, help="0 = until stopped")
     ap.add_argument("--name", default="", help="optional suffix for the file name")
     ap.add_argument("--port", type=int, default=8080, help="web preview port (0 = off)")
-    ap.add_argument("--no-window", action="store_true", help="don't open a preview window on this PC")
+    ap.add_argument(
+        "--no-window",
+        action="store_true",
+        help="don't open a preview window on this PC",
+    )
     args = ap.parse_args()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -146,20 +159,55 @@ def main():
     out = OUT_DIR / (f"{stamp}-{args.name}.mkv" if args.name else f"{stamp}.mkv")
 
     cmd = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-        "-f", "dshow", "-rtbufsize", "512M",
-        "-vcodec", "mjpeg", "-video_size", "1920x1080", "-framerate", "60",
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "dshow",
+        "-rtbufsize",
+        "512M",
+        "-vcodec",
+        "mjpeg",
+        "-video_size",
+        "1920x1080",
+        "-framerate",
+        "60",
     ]
     if args.seconds > 0:
         cmd += ["-t", str(args.seconds)]  # input option, so it ends both outputs
-    cmd += ["-i", f"video={args.video}" + (f":audio={args.audio}" if args.audio else "")]
+    cmd += [
+        "-i",
+        f"video={args.video}" + (f":audio={args.audio}" if args.audio else ""),
+    ]
     # Output 1: the recording.
     cmd += ["-map", "0:v"] + (["-map", "0:a"] if args.audio else [])
-    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
+    cmd += [
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+    ]
     cmd += (["-c:a", "aac", "-b:a", "160k"] if args.audio else []) + [str(out)]
     # Output 2: small JPEG stream for the preview.
-    cmd += ["-map", "0:v", "-vf", "scale=960:540,fps=30", "-c:v", "mjpeg", "-q:v", "5",
-            "-f", "image2pipe", "pipe:1"]
+    cmd += [
+        "-map",
+        "0:v",
+        "-vf",
+        "scale=960:540,fps=30",
+        "-c:v",
+        "mjpeg",
+        "-q:v",
+        "5",
+        "-f",
+        "image2pipe",
+        "pipe:1",
+    ]
 
     stop_file = OUT_DIR / "STOP"
     stop_file.unlink(missing_ok=True)
@@ -171,7 +219,12 @@ def main():
     if args.port:
         serve_preview(latest, args.port)
         print(f"Vista previa en el navegador:  http://{lan_ip()}:{args.port}/")
-    print("Para parar: Ctrl+C" + ("" if args.no_window else ", o 'q'/Esc en la ventana") + ".", flush=True)
+    print(
+        "Para parar: Ctrl+C"
+        + ("" if args.no_window else ", o 'q'/Esc en la ventana")
+        + ".",
+        flush=True,
+    )
 
     stopping = threading.Event()
 
@@ -183,7 +236,9 @@ def main():
             proc.stdin.write(b"q")
             proc.stdin.flush()
         except Exception:
-            proc.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
+            proc.send_signal(
+                signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT
+            )
         try:
             proc.wait(timeout=20)
         except subprocess.TimeoutExpired:
@@ -194,6 +249,7 @@ def main():
     if not args.no_window:
         import cv2
         import numpy as np
+
         window = "Captura (q o Esc para parar)"
         cv2.namedWindow(window, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(window, 960, 540)

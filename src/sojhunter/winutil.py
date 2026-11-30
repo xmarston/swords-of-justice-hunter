@@ -22,14 +22,18 @@ def above_normal_priority() -> bool:
     if os.name != "nt":
         return False
     import ctypes
+
     k = ctypes.windll.kernel32
     k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
     # -1 is the current-process handle; as a plain int ctypes would cut it to 32 bits.
-    return bool(k.SetPriorityClass(ctypes.c_void_p(-1), 0x8000))     # ABOVE_NORMAL_PRIORITY_CLASS
+    return bool(
+        k.SetPriorityClass(ctypes.c_void_p(-1), 0x8000)
+    )  # ABOVE_NORMAL_PRIORITY_CLASS
 
 
 def beep(pattern=(1200, 900) * 5, ms: int = 300):
     if os.name == "nt":
         import winsound
+
         for f in pattern:
             winsound.Beep(f, ms)

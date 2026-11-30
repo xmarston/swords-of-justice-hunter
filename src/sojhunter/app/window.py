@@ -15,9 +15,14 @@ from ..paths import WINDOW_PROFILE
 
 def _app_browser() -> str | None:
     """A Chromium browser that supports --app windows: Edge (always on Windows 10/11), else Chrome."""
-    roots = [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+    roots = [
+        os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")
+    ]
     for root in filter(None, roots):
-        for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+        for rel in (
+            r"Microsoft\Edge\Application\msedge.exe",
+            r"Google\Chrome\Application\chrome.exe",
+        ):
             p = pathlib.Path(root) / rel
             if p.exists():
                 return str(p)
@@ -34,8 +39,17 @@ def open_window(url: str) -> subprocess.Popen | None:
     if not browser:
         webbrowser.open(url)
         return None
-    return subprocess.Popen([browser, f"--app={url}", f"--user-data-dir={WINDOW_PROFILE}", "--window-size=1296,860",
-                             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"])
+    return subprocess.Popen(
+        [
+            browser,
+            f"--app={url}",
+            f"--user-data-dir={WINDOW_PROFILE}",
+            "--window-size=1296,860",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-features=Translate",
+        ]
+    )
 
 
 def wait_listening(port: int, timeout: float) -> bool:

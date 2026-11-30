@@ -261,7 +261,8 @@ class PABotBase:
             now = time.monotonic()
             with self._lock:
                 unacked = sorted(
-                    (p for p in self._pending.values() if not p.acked), key=lambda p: p.seqnum
+                    (p for p in self._pending.values() if not p.acked),
+                    key=lambda p: p.seqnum,
                 )
                 if not unacked or any(now - p.sent_at < RETRANSMIT_S for p in unacked):
                     continue
@@ -307,7 +308,9 @@ class PABotBase:
 
         if msg_type <= 0x0F:
             if msg_type == ERR_MISSED_REQUEST and seq == 1:
-                self.fatal = "device lost state (missed seqnum 1): it rebooted or reconnected"
+                self.fatal = (
+                    "device lost state (missed seqnum 1): it rebooted or reconnected"
+                )
                 self._fail_all()
             elif msg_type == ERR_DISCONNECTED:
                 self.fatal = "disconnected by console"
@@ -323,7 +326,11 @@ class PABotBase:
         elif msg_type in (INFO_I32_LABEL, INFO_H32_LABEL) and len(body) >= 4:
             value = struct.unpack_from("<I", body, 0)[0]
             label = body[4:].decode("ascii", errors="replace")
-            self._event(f"{label}: {value}" if msg_type == INFO_I32_LABEL else f"{label}: 0x{value:08x}")
+            self._event(
+                f"{label}: {value}"
+                if msg_type == INFO_I32_LABEL
+                else f"{label}: 0x{value:08x}"
+            )
         elif msg_type == INFO_NS1_RUMBLE:
             pass  # rumble updates are noise for us
         else:
@@ -346,7 +353,9 @@ class PABotBase:
             self._pending[seq] = p
         self._write(frame)
         if not p.done.wait(timeout):
-            raise DeviceError(f"request 0x{msg_type:02x} (seq {seq}) timed out after {timeout}s")
+            raise DeviceError(
+                f"request 0x{msg_type:02x} (seq {seq}) timed out after {timeout}s"
+            )
         if self.fatal:
             raise DeviceError(self.fatal)
         return p.reply
@@ -373,9 +382,14 @@ class PABotBase:
         info["program_id"] = pid
         info["board"] = PROGRAM_IDS.get(pid, f"unknown 0x{pid:02x}")
         info["firmware"] = self.request_u32(REQ_PROGRAM_VERSION)
-        info["name"] = self.request_data(REQ_PROGRAM_NAME).decode("ascii", errors="replace")
+        info["name"] = self.request_data(REQ_PROGRAM_NAME).decode(
+            "ascii", errors="replace"
+        )
         raw = self.request_data(REQ_CONTROLLER_LIST)
-        info["controllers"] = [struct.unpack_from("<I", raw, i)[0] for i in range(0, len(raw) - len(raw) % 4, 4)]
+        info["controllers"] = [
+            struct.unpack_from("<I", raw, i)[0]
+            for i in range(0, len(raw) - len(raw) % 4, 4)
+        ]
         info["queue_size"] = self.request_u8(REQ_QUEUE_SIZE)
         info["controller_mode"] = self.request_u32(REQ_READ_CONTROLLER_MODE)
         return info
@@ -436,9 +450,18 @@ class PABotBase:
                 p.done.set()
         self.request(REQ_STOP)
 
-    def wired_state(self, ms: int, buttons: int = 0, dpad: int = 8,
-                    lx: int = 128, ly: int = 128, rx: int = 128, ry: int = 128) -> _Pending:
+    def wired_state(
+        self,
+        ms: int,
+        buttons: int = 0,
+        dpad: int = 8,
+        lx: int = 128,
+        ly: int = 128,
+        rx: int = 128,
+        ry: int = 128,
+    ) -> _Pending:
         """Hold one controller state for `ms` milliseconds (wired controller mode)."""
-        payload = struct.pack("<HBBBBBBB", ms, buttons & 0xFF, (buttons >> 8) & 0xFF, dpad,
-                              lx, ly, rx, ry)
+        payload = struct.pack(
+            "<HBBBBBBB", ms, buttons & 0xFF, (buttons >> 8) & 0xFF, dpad, lx, ly, rx, ry
+        )
         return self.command(CMD_NS2_WIRED_STATE, payload)

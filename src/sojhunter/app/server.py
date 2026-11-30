@@ -19,7 +19,7 @@ from .state import App
 
 def make_server(app: App) -> Flask:
     web = Flask(__name__, static_folder=None)
-    web.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0   # always revalidate the UI files
+    web.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # always revalidate the UI files
 
     @web.get("/")
     def index():
@@ -32,13 +32,23 @@ def make_server(app: App) -> Flask:
     @web.get("/clips/<name>")
     def clip(name):
         # Only the app's own clips: a plain file name, no folders.
-        if not name.endswith(".mp4") or "/" in name or "\\" in name or not (CLIPS / name).is_file():
+        if (
+            not name.endswith(".mp4")
+            or "/" in name
+            or "\\" in name
+            or not (CLIPS / name).is_file()
+        ):
             return Response(status=404)
         return send_from_directory(CLIPS, name, mimetype="video/mp4")
 
     @web.get("/api/near-misses")
     def api_near_misses():
-        return jsonify({"clips": list_near_misses(CLIPS) if CLIPS.is_dir() else [], "keep": NEAR_MISS_KEEP})
+        return jsonify(
+            {
+                "clips": list_near_misses(CLIPS) if CLIPS.is_dir() else [],
+                "keep": NEAR_MISS_KEEP,
+            }
+        )
 
     @web.get("/favicon.ico")
     def favicon():
@@ -51,7 +61,13 @@ def make_server(app: App) -> Flask:
 
     @web.get("/api/i18n")
     def api_i18n():
-        return jsonify({"lang": i18n.language(), "languages": i18n.LANGUAGES, "strings": i18n.strings()})
+        return jsonify(
+            {
+                "lang": i18n.language(),
+                "languages": i18n.LANGUAGES,
+                "strings": i18n.strings(),
+            }
+        )
 
     @web.post("/api/bye")
     def api_bye():
@@ -70,11 +86,17 @@ def make_server(app: App) -> Flask:
 
     @web.get("/api/options")
     def api_options():
-        return jsonify({
-            "ports": [{"device": p.device, "label": f"{p.device} · {p.description}"}
-                      for p in serial.tools.list_ports.comports()],
-            "captures": list_capture_devices() if not app.running else [app.settings["capture"]],
-        })
+        return jsonify(
+            {
+                "ports": [
+                    {"device": p.device, "label": f"{p.device} · {p.description}"}
+                    for p in serial.tools.list_ports.comports()
+                ],
+                "captures": list_capture_devices()
+                if not app.running
+                else [app.settings["capture"]],
+            }
+        )
 
     @web.post("/api/settings")
     def api_settings():
@@ -83,7 +105,14 @@ def make_server(app: App) -> Flask:
         for k in ("port", "capture"):
             if k in body and not app.running:
                 new[k] = str(body[k])
-        for k in ("beep", "save_clip", "switch_capture", "lan", "setup_done", "near_miss_clips"):
+        for k in (
+            "beep",
+            "save_clip",
+            "switch_capture",
+            "lan",
+            "setup_done",
+            "near_miss_clips",
+        ):
             if k in body:
                 new[k] = bool(body[k])
         if "camp_slot" in body and not app.running:
@@ -108,7 +137,11 @@ def make_server(app: App) -> Flask:
             except (TypeError, ValueError):
                 v = -1.0
             if not lo <= v <= hi:
-                comma = (lambda x: str(x).replace(".", ",")) if i18n.language() == "es" else str
+                comma = (
+                    (lambda x: str(x).replace(".", ","))
+                    if i18n.language() == "es"
+                    else str
+                )
                 msg = t("settings.near_miss_range", low=comma(lo), high=comma(hi))
                 return jsonify({"ok": False, "message": msg}), 400
             new["near_miss_at"] = v
@@ -120,7 +153,9 @@ def make_server(app: App) -> Flask:
         if "language" in body:
             lang = body["language"]
             if lang not in ("", *i18n.LANGUAGES):
-                return jsonify({"ok": False, "message": t("settings.bad_language")}), 400
+                return jsonify(
+                    {"ok": False, "message": t("settings.bad_language")}
+                ), 400
             new["language"] = lang
         capture_changed = new["capture"] != app.settings["capture"]
         app.settings = cfg.save(new)
@@ -141,12 +176,16 @@ def make_server(app: App) -> Flask:
     @web.post("/api/profiles")
     def api_new_profile():
         body = request.get_json(force=True) or {}
-        ok, msg = app.new_profile(str(body.get("name", "")), str(body.get("target", "")))
+        ok, msg = app.new_profile(
+            str(body.get("name", "")), str(body.get("target", ""))
+        )
         return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
 
     @web.post("/api/profiles/select")
     def api_select_profile():
-        ok, msg = app.select_profile(str((request.get_json(force=True) or {}).get("id", "")))
+        ok, msg = app.select_profile(
+            str((request.get_json(force=True) or {}).get("id", ""))
+        )
         return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
 
     @web.post("/api/profiles/recalibrate")
@@ -167,13 +206,19 @@ def make_server(app: App) -> Flask:
 
     @web.post("/api/check-pad")
     def api_check_pad():
-        threading.Thread(target=app.check_pad, kwargs={"fix": True}, daemon=True).start()
+        threading.Thread(
+            target=app.check_pad, kwargs={"fix": True}, daemon=True
+        ).start()
         return jsonify({"ok": True})
 
     @web.post("/api/test-discord")
     def api_test_discord():
-        ok, info = notify.send(app.settings["discord_webhook"], t("discord.test_title", app=APP_NAME),
-                               t("discord.test_text"), wait=True)
+        ok, info = notify.send(
+            app.settings["discord_webhook"],
+            t("discord.test_title", app=APP_NAME),
+            t("discord.test_text"),
+            wait=True,
+        )
         return jsonify({"ok": ok, "message": info}), (200 if ok else 502)
 
     @web.post("/api/retry-capture")
@@ -186,7 +231,9 @@ def make_server(app: App) -> Flask:
         data = app.frame_jpeg()
         if not data:
             return Response(status=503)
-        return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
+        return Response(
+            data, mimetype="image/jpeg", headers={"Cache-Control": "no-store"}
+        )
 
     @web.get("/stream.mjpg")
     def stream():
@@ -199,10 +246,19 @@ def make_server(app: App) -> Flask:
                     last = idx
                     data = app.frame_jpeg()
                     if data:
-                        yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
-                               + str(len(data)).encode() + b"\r\n\r\n" + data + b"\r\n")
+                        yield (
+                            b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                            + str(len(data)).encode()
+                            + b"\r\n\r\n"
+                            + data
+                            + b"\r\n"
+                        )
                 time.sleep(1 / 15)
-        return Response(gen(), mimetype="multipart/x-mixed-replace; boundary=frame",
-                        headers={"Cache-Control": "no-store"})
+
+        return Response(
+            gen(),
+            mimetype="multipart/x-mixed-replace; boundary=frame",
+            headers={"Cache-Control": "no-store"},
+        )
 
     return web

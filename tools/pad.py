@@ -15,7 +15,9 @@ import time
 
 import cv2
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
+sys.path.insert(
+    0, str(pathlib.Path(__file__).resolve().parents[1] / "src")
+)  # run from a checkout
 
 from sojhunter import settings
 from sojhunter.device import controller as c

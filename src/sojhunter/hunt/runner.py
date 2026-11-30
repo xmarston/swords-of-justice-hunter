@@ -50,15 +50,20 @@ def _sparkle_pool() -> cf.Executor:
     pool = cf.ProcessPoolExecutor(SPARKLE_WORKERS, initializer=_worker_init)
     # Start the workers and load OpenCV in them now, not during the first battle.
     blank = cv2.imencode(".jpg", np.zeros((1080, 1920, 3), np.uint8))[1].tobytes()
-    list(pool.map(_sparkle_job, range(SPARKLE_WORKERS * 2), [blank] * (SPARKLE_WORKERS * 2)))
+    list(
+        pool.map(
+            _sparkle_job, range(SPARKLE_WORKERS * 2), [blank] * (SPARKLE_WORKERS * 2)
+        )
+    )
     return pool
+
 
 log = logging.getLogger("hunter")
 
 # Near misses: normal encounters whose sparkle score came close to the stop threshold. Their
 # battle intro is kept as a clip to see what raised the score (snow, the lead's own effects...).
-NEAR_MISS_KEEP = 30         # newest clips kept; older ones are deleted
-NEAR_MISS_LEAD = 1.0        # seconds of video before the white flash
+NEAR_MISS_KEEP = 30  # newest clips kept; older ones are deleted
+NEAR_MISS_LEAD = 1.0  # seconds of video before the white flash
 
 
 NEAR_MISS_RE = re.compile(r"^(\d{8})-(\d{6})-near-miss-(\d+)-(\d+\.\d+)\.mp4$")
@@ -74,16 +79,24 @@ def list_near_misses(folder) -> list[dict]:
     for f in folder.glob("*-near-miss-*.mp4"):
         m = NEAR_MISS_RE.match(f.name)
         if not m:
-            continue        # e.g. one still being written (.partial.mp4)
+            continue  # e.g. one still being written (.partial.mp4)
         d, t, n, score = m.groups()
-        out.append({"name": f.name, "n": int(n), "score": float(score),
-                    "time": f"{d[:4]}-{d[4:6]}-{d[6:]}T{t[:2]}:{t[2:4]}:{t[4:]}"})
+        out.append(
+            {
+                "name": f.name,
+                "n": int(n),
+                "score": float(score),
+                "time": f"{d[:4]}-{d[4:6]}-{d[6:]}T{t[:2]}:{t[2:4]}:{t[4:]}",
+            }
+        )
     return sorted(out, key=lambda c: c["name"], reverse=True)
 
 
 def prune_near_misses(folder, keep: int = NEAR_MISS_KEEP) -> list:
     """Delete all but the newest `keep` near-miss clips (names start with their time)."""
-    done = sorted(f for f in folder.glob("*-near-miss-*.mp4") if NEAR_MISS_RE.match(f.name))
+    done = sorted(
+        f for f in folder.glob("*-near-miss-*.mp4") if NEAR_MISS_RE.match(f.name)
+    )
     old = done[:-keep] if keep else []
     for f in old:
         try:
@@ -114,9 +127,17 @@ def _decode_small(jpg: bytes):
 
 
 class Hunter:
-    def __init__(self, port: str, profile: Profile, camp_slot: int = b.DEFAULT_CAMP_SLOT, on_event=None,
-                 max_encounters: int | None = None, save_clip: bool = True, switch_capture: bool = True,
-                 near_miss_at: float | None = None):
+    def __init__(
+        self,
+        port: str,
+        profile: Profile,
+        camp_slot: int = b.DEFAULT_CAMP_SLOT,
+        on_event=None,
+        max_encounters: int | None = None,
+        save_clip: bool = True,
+        switch_capture: bool = True,
+        near_miss_at: float | None = None,
+    ):
         self.port = port
         self.profile = profile
         self.camp_slot = camp_slot
@@ -125,10 +146,10 @@ class Hunter:
         self.on_event = on_event or (lambda kind, data: None)
         self.max_encounters = max_encounters
         self.save_clip = save_clip
-        self.near_miss_at = near_miss_at     # None = keep no near-miss clips
+        self.near_miss_at = near_miss_at  # None = keep no near-miss clips
         self.session = 0
         self.brain = b.Brain(camp_slot)
-        self.latest_jpg: bytes | None = None   # for a live view
+        self.latest_jpg: bytes | None = None  # for a live view
         self.state = None
 
     def _calibration_progress(self):
@@ -136,8 +157,13 @@ class Hunter:
         return [len(c_.samples), c_.needed] if c_ else None
 
     def _status(self, phase: str):
-        self._emit("status", phase=phase, encounters=self.profile.encounters,
-                   state=str(self.state) if self.state else None, calibration=self._calibration_progress())
+        self._emit(
+            "status",
+            phase=phase,
+            encounters=self.profile.encounters,
+            state=str(self.state) if self.state else None,
+            calibration=self._calibration_progress(),
+        )
 
     def _calibrate(self, res):
         """While the profile is uncalibrated, every normal encounter is a calibration sample."""
@@ -160,7 +186,9 @@ class Hunter:
             return None
         name = near_miss_name(n, res.max_sparkle)
         data = cap.frames_since(flash_t - NEAR_MISS_LEAD)
-        threading.Thread(target=_save_near_miss, args=(data, CLIPS / name), daemon=True).start()
+        threading.Thread(
+            target=_save_near_miss, args=(data, CLIPS / name), daemon=True
+        ).start()
         return name
 
     def _emit(self, event, **data):
@@ -183,10 +211,15 @@ class Hunter:
         stop_kind, stop_reason = "user", i18n.t("stop.by_user")
         stop_recal = False
         q = cap.subscribe()
-        log.info("hunt started: %s, profile %s (%s), camp slot %d", pad.info, self.profile.id,
-                 "calibrated" if self.calibration is None else "calibrating", self.camp_slot)
-        resets_left = 1     # automatic ESP32 restarts; refilled by every counted encounter
-        seen = None         # last screen logged during flee
+        log.info(
+            "hunt started: %s, profile %s (%s), camp slot %d",
+            pad.info,
+            self.profile.id,
+            "calibrated" if self.calibration is None else "calibrating",
+            self.camp_slot,
+        )
+        resets_left = 1  # automatic ESP32 restarts; refilled by every counted encounter
+        seen = None  # last screen logged during flee
         try:
             enc: Encounter | None = None
             while not stop.is_set():
@@ -194,7 +227,10 @@ class Hunter:
                     stop_kind, stop_reason = "error", i18n.t("stop.capture_closed")
                     break
                 if pad.dev.fatal:
-                    stop_kind, stop_reason = "error", i18n.t("stop.esp32_error", error=pad.dev.fatal)
+                    stop_kind, stop_reason = (
+                        "error",
+                        i18n.t("stop.esp32_error", error=pad.dev.fatal),
+                    )
                     break
                 try:
                     items = [q.get(timeout=1.0)]
@@ -211,7 +247,7 @@ class Hunter:
                 # During the leaving/encounter phases every frame matters; otherwise only the newest.
                 every = self.brain.phase in ("leaving", "encounter")
                 actions = []
-                for _, t, jpg in (items if every else items[-1:]):
+                for _, t, jpg in items if every else items[-1:]:
                     small = _decode_small(jpg)
                     if enc is not None:
                         if enc.feed(t, small, jpg=jpg):
@@ -223,18 +259,28 @@ class Hunter:
                             log.info("encounter %d: %s", n, res.summary())
                             clip = self._near_miss(cap, res, n, flash_t)
                             self._emit("encounter", n=n, result=res, clip=clip)
-                            actions = self.brain.encounter_result(res, t, classify(small))
+                            actions = self.brain.encounter_result(
+                                res, t, classify(small)
+                            )
                             if actions:
                                 break
                         continue
                     self.state = classify(small)
                     phase_before = self.brain.phase
                     acts = self.brain.observe(t, self.state)
-                    if self.brain.phase in ("flee", "fleeing") and str(self.state) != seen:
-                        seen = str(self.state)      # trace for diagnosing flee problems
+                    if (
+                        self.brain.phase in ("flee", "fleeing")
+                        and str(self.state) != seen
+                    ):
+                        seen = str(self.state)  # trace for diagnosing flee problems
                         log.info("%s: screen %s", self.brain.phase, seen)
                     if self.brain.phase != phase_before:
-                        log.info("phase %s -> %s (screen %s)", phase_before, self.brain.phase, self.state)
+                        log.info(
+                            "phase %s -> %s (screen %s)",
+                            phase_before,
+                            self.brain.phase,
+                            self.state,
+                        )
                     for a in acts:
                         if isinstance(a, b.StartEncounter):
                             # The rest of this batch (and everything after) goes to the judge.
@@ -250,7 +296,10 @@ class Hunter:
                         self.profile.encounters += 1
                         self.profile.save()
                         if self.max_encounters and self.session >= self.max_encounters:
-                            stop_kind, stop_reason = "user", i18n.t("stop.done", n=self.session)
+                            stop_kind, stop_reason = (
+                                "user",
+                                i18n.t("stop.done", n=self.session),
+                            )
                             stop.set()
                             break
                     elif isinstance(act, b.Press):
@@ -258,13 +307,19 @@ class Hunter:
                         t_done = time.monotonic()
                         self.brain.after_press(t_done)
                         _drain_older(q, t_done)
-                    elif isinstance(act, b.Stop) and act.key == b.CONTROLLER_HELP and resets_left:
+                    elif (
+                        isinstance(act, b.Stop)
+                        and act.key == b.CONTROLLER_HELP
+                        and resets_left
+                    ):
                         # The console ignores our presses on a calm, non-battle screen. Restart the
                         # ESP32 from the PC (same as replugging it; sends no input) and start over
                         # from whatever is on screen. The first press after it gets swallowed, and
                         # the brain re-presses anything that had no effect.
                         resets_left -= 1
-                        log.warning("console ignores the controller: restarting the ESP32")
+                        log.warning(
+                            "console ignores the controller: restarting the ESP32"
+                        )
                         self._status("resetting")
                         pad.close()
                         try:
@@ -280,7 +335,11 @@ class Hunter:
                         _drain_older(q, time.monotonic())
                         break
                     elif isinstance(act, b.Stop):
-                        stop_kind, stop_reason, stop_recal = act.kind, act.reason, act.recalibrate
+                        stop_kind, stop_reason, stop_recal = (
+                            act.kind,
+                            act.reason,
+                            act.recalibrate,
+                        )
                         stop.set()
                         break
                 self._status(self.brain.phase)
@@ -306,13 +365,24 @@ class Hunter:
                 if not cap.save_clip(clip):
                     clip = None
             pool.shutdown(wait=False, cancel_futures=True)
-            self.profile.sessions.append({
-                "end": dt.datetime.now().isoformat(timespec="seconds"),
-                "encounters": self.session, "stop": stop_kind, "reason": stop_reason})
+            self.profile.sessions.append(
+                {
+                    "end": dt.datetime.now().isoformat(timespec="seconds"),
+                    "encounters": self.session,
+                    "stop": stop_kind,
+                    "reason": stop_reason,
+                }
+            )
             self.profile.save()
             log.info("hunt stopped (%s): %s", stop_kind, stop_reason)
-            self._emit("stop", kind=stop_kind, reason=stop_reason, clip=str(clip) if clip else None,
-                       snapshot=snapshot, recalibrate=stop_recal)
+            self._emit(
+                "stop",
+                kind=stop_kind,
+                reason=stop_reason,
+                clip=str(clip) if clip else None,
+                snapshot=snapshot,
+                recalibrate=stop_recal,
+            )
 
     @staticmethod
     def _press(pad: c.Controller, key: str):

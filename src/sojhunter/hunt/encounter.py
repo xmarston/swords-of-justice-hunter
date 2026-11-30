@@ -35,8 +35,8 @@ import numpy as np
 from ..vision import detectors as d
 from ..vision import shiny
 
-CORE = ("to_dialog1", "dialog1", "gap", "dialog2")    # compared with the profile
-TOLERANCE = 0.30          # seconds, per interval. Measured spread of normal encounters: ~0.05 s
+CORE = ("to_dialog1", "dialog1", "gap", "dialog2")  # compared with the profile
+TOLERANCE = 0.30  # seconds, per interval. Measured spread of normal encounters: ~0.05 s
 # Without a calibrated profile the wild-animation gap must still look normal (~0.4 s measured;
 # a shiny makes it ~2.3 s).
 UNCALIBRATED_MAX_GAP = 1.0
@@ -45,14 +45,14 @@ UNCALIBRATED_MAX_GAP = 1.0
 MAX_EXTRA_DIALOGS = 2
 EXTRA_GAP_MAX = 2.0
 EXTRA_DIALOG_MAX = 4.0
-DEFAULT_TO_MENU = 1.5     # bound for the time to the menu when the profile has none
-SPARKLE_STOP = 1.0        # normal encounters peak at 0.4 in clear weather
+DEFAULT_TO_MENU = 1.5  # bound for the time to the menu when the profile has none
+SPARKLE_STOP = 1.0  # normal encounters peak at 0.4 in clear weather
 # Weather particles look like PA's square sparkles: in 165 hail encounters the peak was 0.3-0.7
 # and once 1.10, a normal encounter that stopped the hunt. With weather we only stop on sparkles
 # at PA's own shiny threshold. A real shiny is still caught by the timing: its animation delays
 # dialog 2 by ~2.3 s, far outside TOLERANCE.
 SPARKLE_STOP_WEATHER = shiny.ALPHA_THRESHOLD
-MAX_FRAME_GAP = 0.25      # a longer hole in the capture means we may have missed something
+MAX_FRAME_GAP = 0.25  # a longer hole in the capture means we may have missed something
 TIMEOUT = 30.0
 MENU_CONFIRM = 0.15
 
@@ -68,8 +68,8 @@ class Result:
     sparkle_frames: int
     max_gap: float
     best_sparkle_t: float | None = None
-    sparkle_at: float | None = None   # seconds after the white flash
-    extra_dialogs: int = 0            # dialogs after dialog 2 (weather, abilities)
+    sparkle_at: float | None = None  # seconds after the white flash
+    extra_dialogs: int = 0  # dialogs after dialog 2 (weather, abilities)
     # Only the dialog lengths are off, and nothing points at a shiny: most likely the lead
     # Pokémon changed since the profile was calibrated (a save's game language is fixed).
     recalibrate: bool = False
@@ -77,9 +77,15 @@ class Result:
     def summary(self) -> str:
         t = " ".join(f"{k}={v:.2f}" for k, v in self.timings.items())
         head = "FLEE" if self.flee else "STOP: " + "; ".join(self.reasons)
-        at = f" at {self.sparkle_at:.2f}s" if self.sparkle_at is not None and self.max_sparkle >= 0.5 else ""
-        return (f"{head} | {self.verdict} | max sparkle {self.max_sparkle:.2f}{at} | {t} | "
-                f"frames {self.frames}")
+        at = (
+            f" at {self.sparkle_at:.2f}s"
+            if self.sparkle_at is not None and self.max_sparkle >= 0.5
+            else ""
+        )
+        return (
+            f"{head} | {self.verdict} | max sparkle {self.max_sparkle:.2f}{at} | {t} | "
+            f"frames {self.frames}"
+        )
 
 
 def merge_segments(samples, min_gap=0.12, min_len=0.15):
@@ -111,8 +117,13 @@ def _sparkle_job(t, jpg):
 
 
 class Encounter:
-    def __init__(self, t0: float, pool: cf.Executor | None = None, baseline: dict | None = None,
-                 sparkle_every: int = 1):
+    def __init__(
+        self,
+        t0: float,
+        pool: cf.Executor | None = None,
+        baseline: dict | None = None,
+        sparkle_every: int = 1,
+    ):
         """baseline: the profile's calibrated timings, or None while calibrating."""
         self.t0 = t0
         self.baseline = baseline
@@ -129,7 +140,9 @@ class Encounter:
         self.max_gap = 0.0
         self.n = 0
 
-    def feed(self, t: float, small_bgr, jpg: bytes | None = None, full_bgr=None) -> bool:
+    def feed(
+        self, t: float, small_bgr, jpg: bytes | None = None, full_bgr=None
+    ) -> bool:
         """One frame (small image for dialog/menu, JPEG or full image for sparkles). True when finished."""
         if self.done:
             return True
@@ -140,7 +153,9 @@ class Encounter:
             return True
         if self.n % self.sparkle_every == 0:
             if full_bgr is not None:
-                self.jobs.append(self.pool.submit(lambda a, b: (a, shiny.sparkles(b)), t, full_bgr))
+                self.jobs.append(
+                    self.pool.submit(lambda a, b: (a, shiny.sparkles(b)), t, full_bgr)
+                )
             elif jpg is not None:
                 self.jobs.append(self.pool.submit(_sparkle_job, t, jpg))
         self.n += 1
@@ -180,15 +195,23 @@ class Encounter:
             if s.alpha > max_alpha:
                 best_t, max_alpha = t, s.alpha
 
-        segs = merge_segments([s for s in self.samples if self.menu_t is None or s[0] < self.menu_t])
+        segs = merge_segments(
+            [s for s in self.samples if self.menu_t is None or s[0] < self.menu_t]
+        )
         if self.timed_out or self.menu_t is None:
             reasons.append("no battle menu")
         timings = timings_of(segs, self.t0, self.menu_t)
         extras = max(0, len(segs) - 2)
         off_core = []
         if len(segs) < 2 or extras > MAX_EXTRA_DIALOGS:
-            reasons.append(f"{len(segs)} dialogs instead of 2" + (f" (+ up to {MAX_EXTRA_DIALOGS} after the 2nd)"
-                                                                   if len(segs) > 2 else ""))
+            reasons.append(
+                f"{len(segs)} dialogs instead of 2"
+                + (
+                    f" (+ up to {MAX_EXTRA_DIALOGS} after the 2nd)"
+                    if len(segs) > 2
+                    else ""
+                )
+            )
         else:
             off_core, off_other = check_timings(timings, extras, self.baseline)
             reasons.extend(off_core + off_other)
@@ -203,11 +226,26 @@ class Encounter:
         expected = span * 60 / self.sparkle_every
         if len(sparks) < 0.8 * expected:
             reasons.append(f"only {len(sparks)} sparkle frames of ~{expected:.0f}")
-        recalibrate = (bool(off_core) and not any(r.startswith("gap ") for r in off_core)
-                       and not verdict.shiny and not sparkle_hit)
-        return Result(not reasons, reasons, verdict, timings, max_alpha, self.n, len(sparks),
-                      self.max_gap, best_t, None if best_t is None else best_t - self.t0,
-                      extras, recalibrate)
+        recalibrate = (
+            bool(off_core)
+            and not any(r.startswith("gap ") for r in off_core)
+            and not verdict.shiny
+            and not sparkle_hit
+        )
+        return Result(
+            not reasons,
+            reasons,
+            verdict,
+            timings,
+            max_alpha,
+            self.n,
+            len(sparks),
+            self.max_gap,
+            best_t,
+            None if best_t is None else best_t - self.t0,
+            extras,
+            recalibrate,
+        )
 
 
 def timings_of(segs, t0: float, menu_t: float | None) -> dict[str, float]:
@@ -215,7 +253,12 @@ def timings_of(segs, t0: float, menu_t: float | None) -> dict[str, float]:
     if len(segs) < 2:
         return {}
     (a1, b1), (a2, b2) = segs[:2]
-    timings = {"to_dialog1": a1 - t0, "dialog1": b1 - a1, "gap": a2 - b1, "dialog2": b2 - a2}
+    timings = {
+        "to_dialog1": a1 - t0,
+        "dialog1": b1 - a1,
+        "gap": a2 - b1,
+        "dialog2": b2 - a2,
+    }
     end = b2
     for i, (a, b) in enumerate(segs[2:], 1):
         timings[f"extra_gap{i}"] = a - end
@@ -225,7 +268,9 @@ def timings_of(segs, t0: float, menu_t: float | None) -> dict[str, float]:
     return timings
 
 
-def check_timings(timings: dict, extras: int, baseline: dict | None) -> tuple[list[str], list[str]]:
+def check_timings(
+    timings: dict, extras: int, baseline: dict | None
+) -> tuple[list[str], list[str]]:
     """(problems with the calibrated dialog timings, other problems) as readable strings."""
     core, other = [], []
     if baseline:
@@ -239,8 +284,15 @@ def check_timings(timings: dict, extras: int, baseline: dict | None) -> tuple[li
         if abs(timings["to_menu"] - base_menu) > TOLERANCE:
             other.append(f"to_menu {timings['to_menu']:.2f}s (normal {base_menu:.2f}s)")
     elif timings["to_menu"] > (base_menu or DEFAULT_TO_MENU) + TOLERANCE:
-        other.append(f"to_menu {timings['to_menu']:.2f}s (normal up to {(base_menu or DEFAULT_TO_MENU):.2f}s)")
+        other.append(
+            f"to_menu {timings['to_menu']:.2f}s (normal up to {(base_menu or DEFAULT_TO_MENU):.2f}s)"
+        )
     for i in range(1, extras + 1):
-        if timings[f"extra_gap{i}"] > EXTRA_GAP_MAX or timings[f"extra{i}"] > EXTRA_DIALOG_MAX:
-            other.append(f"extra dialog {i}: {timings[f'extra_gap{i}']:.2f}s + {timings[f'extra{i}']:.2f}s")
+        if (
+            timings[f"extra_gap{i}"] > EXTRA_GAP_MAX
+            or timings[f"extra{i}"] > EXTRA_DIALOG_MAX
+        ):
+            other.append(
+                f"extra dialog {i}: {timings[f'extra_gap{i}']:.2f}s + {timings[f'extra{i}']:.2f}s"
+            )
     return core, other

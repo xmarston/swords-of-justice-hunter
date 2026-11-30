@@ -26,7 +26,9 @@ UI = PACKAGE / "ui"
 if FROZEN:
     HOME = pathlib.Path(sys.executable).resolve().parent
 else:
-    HOME = pathlib.Path(os.environ.get("SOJHUNTER_HOME") or pathlib.Path.cwd()).resolve()
+    HOME = pathlib.Path(
+        os.environ.get("SOJHUNTER_HOME") or pathlib.Path.cwd()
+    ).resolve()
 
 DATA = HOME / "data"
 LOGS = DATA / "logs"

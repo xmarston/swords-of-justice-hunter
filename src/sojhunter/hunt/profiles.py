@@ -24,7 +24,7 @@ from .encounter import CORE, TOLERANCE
 
 DIR = DATA / "profiles"
 CALIBRATION_ENCOUNTERS = 5
-LEGACY_STATS = DATA / "stats.json"      # counter of the single-target app this grew out of
+LEGACY_STATS = DATA / "stats.json"  # counter of the single-target app this grew out of
 
 
 def slugify(name: str) -> str:
@@ -37,8 +37,8 @@ class Profile:
     id: str
     name: str
     target: str = ""
-    timings: dict[str, float] | None = None     # None until calibrated
-    calibrated: str | None = None               # ISO time of the calibration
+    timings: dict[str, float] | None = None  # None until calibrated
+    calibrated: str | None = None  # ISO time of the calibration
     encounters: int = 0
     sessions: list[dict] = field(default_factory=list)
 
@@ -49,8 +49,10 @@ class Profile:
     def save(self):
         DIR.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(asdict(self), indent=1, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.path)      # never leave a half-written count behind
+        tmp.write_text(
+            json.dumps(asdict(self), indent=1, ensure_ascii=False), encoding="utf-8"
+        )
+        tmp.replace(self.path)  # never leave a half-written count behind
 
     @property
     def unused(self) -> bool:
@@ -58,8 +60,14 @@ class Profile:
         return not self.encounters and self.timings is None and not self.sessions
 
     def summary(self) -> dict:
-        return {"id": self.id, "name": self.name, "target": self.target, "encounters": self.encounters,
-                "calibrated": self.timings is not None, "calibrated_at": self.calibrated}
+        return {
+            "id": self.id,
+            "name": self.name,
+            "target": self.target,
+            "encounters": self.encounters,
+            "calibrated": self.timings is not None,
+            "calibrated_at": self.calibrated,
+        }
 
     @classmethod
     def load(cls, profile_id: str) -> Profile:
@@ -132,11 +140,18 @@ class Calibration:
             med = statistics.median(s[k] for s in self.samples)
             for s in self.samples:
                 if abs(s[k] - med) > TOLERANCE:
-                    return t("profile.calibration_unsteady", timing=k, value=f"{s[k]:.2f}", median=f"{med:.2f}")
+                    return t(
+                        "profile.calibration_unsteady",
+                        timing=k,
+                        value=f"{s[k]:.2f}",
+                        median=f"{med:.2f}",
+                    )
         return None
 
     def baseline(self) -> dict[str, float]:
-        base = {k: round(statistics.median(s[k] for s in self.samples), 3) for k in CORE}
+        base = {
+            k: round(statistics.median(s[k] for s in self.samples), 3) for k in CORE
+        }
         # Time to the menu only from encounters without extra dialogs (weather), if any.
         clear = [s["to_menu"] for s in self.samples if "extra1" not in s]
         base["to_menu"] = round(statistics.median(clear), 3) if clear else None

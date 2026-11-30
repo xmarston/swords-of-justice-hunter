@@ -19,11 +19,23 @@ from sojhunter.hunt import profiles  # noqa: E402
 FPS = 60
 
 # A real intro: Cobalion against Tornadus, Spanish game, measured at 60 fps (2026-11-29/30).
-CLEAR = {"to_dialog1": 1.50, "dialog1": 2.22, "gap": 0.42, "dialog2": 2.48, "to_menu": 1.18}
-PROFILE = dict(CLEAR)                       # what calibration stored for it
+CLEAR = {
+    "to_dialog1": 1.50,
+    "dialog1": 2.22,
+    "gap": 0.42,
+    "dialog2": 2.48,
+    "to_menu": 1.18,
+}
+PROFILE = dict(CLEAR)  # what calibration stored for it
 # Hail adds "Está granizando..." after dialog 2 (medians of 5 live encounters).
-HAIL = {"to_dialog1": 1.62, "dialog1": 2.22, "gap": 0.42, "dialog2": 2.47,
-        "extras": [(0.75, 0.61)], "to_menu": 0.72}
+HAIL = {
+    "to_dialog1": 1.62,
+    "dialog1": 2.22,
+    "gap": 0.42,
+    "dialog2": 2.47,
+    "extras": [(0.75, 0.61)],
+    "to_menu": 0.72,
+}
 
 
 @dataclass
@@ -36,7 +48,14 @@ class FakeSparkles:
         return self.alpha
 
 
-def judge(timeline, baseline=PROFILE, sparkle_at=None, sparkle=0.3, delay_dialog2=0.0, **changes):
+def judge(
+    timeline,
+    baseline=PROFILE,
+    sparkle_at=None,
+    sparkle=0.3,
+    delay_dialog2=0.0,
+    **changes,
+):
     """Encounter whose dialogs follow `timeline` (+ `changes`); one frame gets the given sparkle."""
     tl = {**timeline, **changes}
     t0 = 100.0
@@ -56,7 +75,11 @@ def judge(timeline, baseline=PROFILE, sparkle_at=None, sparkle=0.3, delay_dialog
     for i in range(n):
         ft = t0 + i / FPS
         enc.samples.append((ft, any(a <= ft < b for a, b in segs)))
-        alpha = sparkle if sparkle_at is not None and abs(ft - (t0 + sparkle_at)) < 0.5 / FPS else 0.3
+        alpha = (
+            sparkle
+            if sparkle_at is not None and abs(ft - (t0 + sparkle_at)) < 0.5 / FPS
+            else 0.3
+        )
         f = cf.Future()
         f.set_result((ft, FakeSparkles(alpha)))
         enc.jobs.append(f)
@@ -153,7 +176,9 @@ def test_calibration_takes_medians():
         assert cal.add(tl) is None
     assert cal.done
     base = cal.baseline()
-    assert abs(base["dialog1"] - 2.23) < 0.02 and abs(base["to_menu"] - 1.18) < 0.02, base
+    assert abs(base["dialog1"] - 2.23) < 0.02 and abs(base["to_menu"] - 1.18) < 0.02, (
+        base
+    )
     # And the result judges like the hand-measured profile.
     assert judge(CLEAR, baseline=base).flee and judge(HAIL, baseline=base).flee
     assert not judge(CLEAR, baseline=base, delay_dialog2=1.9).flee
@@ -163,7 +188,9 @@ def test_calibration_outlier_stops():
     cal = profiles.Calibration()
     for d2 in (2.48, 2.47, 2.49):
         assert cal.add(judge(CLEAR, baseline=None, dialog2=d2).timings) is None
-    assert cal.add(judge(CLEAR, baseline=None, dialog2=3.2).timings), "an outlier must stop the calibration"
+    assert cal.add(judge(CLEAR, baseline=None, dialog2=3.2).timings), (
+        "an outlier must stop the calibration"
+    )
 
 
 def test_calibration_only_hail_has_no_menu_time():
@@ -188,8 +215,15 @@ def test_profiles_round_trip():
             a.save()
             assert not a.unused
             again = profiles.Profile.load(a.id)
-            assert again.encounters == 12 and again.timings == PROFILE and again.target == "Cobalion"
-            assert profiles.current(None).id == a.id and profiles.current("missing").id == a.id
+            assert (
+                again.encounters == 12
+                and again.timings == PROFILE
+                and again.target == "Cobalion"
+            )
+            assert (
+                profiles.current(None).id == a.id
+                and profiles.current("missing").id == a.id
+            )
             assert [p.id for p in profiles.all_profiles()] == [a.id, b.id]
         finally:
             profiles.DIR = old

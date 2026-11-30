@@ -18,7 +18,7 @@ import numpy as np
 def crop(img, box):
     h, w = img.shape[:2]
     x, y, bw, bh = box
-    return img[int(y * h):int((y + bh) * h), int(x * w):int((x + bw) * w)]
+    return img[int(y * h) : int((y + bh) * h), int(x * w) : int((x + bw) * w)]
 
 
 def stats(img, box):
@@ -54,7 +54,13 @@ def is_white(img) -> bool:
 XMENU_COLS = (0.133, 0.317, 0.500, 0.683, 0.866)
 XMENU_ROWS = (0.225, 0.560)
 XMENU_SLOT_COUNT = len(XMENU_COLS) * len(XMENU_ROWS)
-XMENU_RED_POINTS = ((0.43, 0.41), (0.22, 0.41), (0.60, 0.41), (0.40, 0.75), (0.60, 0.75))
+XMENU_RED_POINTS = (
+    (0.43, 0.41),
+    (0.22, 0.41),
+    (0.60, 0.41),
+    (0.40, 0.75),
+    (0.60, 0.75),
+)
 
 
 def xmenu_bg_ok(img) -> int:
@@ -80,12 +86,19 @@ def xmenu_cursor(img):
 
 
 # ----------------------------------------------------------------------------- camp
-CAMP_ICONS = {"toys": (0.656, 0.833), "cooking": (0.789, 0.833), "leave": (0.922, 0.833)}
+CAMP_ICONS = {
+    "toys": (0.656, 0.833),
+    "cooking": (0.789, 0.833),
+    "leave": (0.922, 0.833),
+}
 
 
 def camp_menu_cursor(img):
     """Selected entry of the camp X menu (toys/cooking/leave), or None."""
-    vals = {k: _slot_darkness(img, cx, cy, dx=0.024, w=0.008, h=0.03) for k, (cx, cy) in CAMP_ICONS.items()}
+    vals = {
+        k: _slot_darkness(img, cx, cy, dx=0.024, w=0.008, h=0.03)
+        for k, (cx, cy) in CAMP_ICONS.items()
+    }
     dark = [k for k, v in vals.items() if v < 130]
     light = [k for k, v in vals.items() if v > 170]
     if len(dark) == 1 and len(light) == 2:

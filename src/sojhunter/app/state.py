@@ -32,7 +32,7 @@ from ..winutil import beep
 
 HISTORY = DATA / "encounters.jsonl"
 DEFAULT_PORT = 8765
-RESUME_WAIT = 15.0          # seconds from the A on HUIR until the map must be back
+RESUME_WAIT = 15.0  # seconds from the A on HUIR until the map must be back
 
 log = logging.getLogger("app")
 
@@ -49,9 +49,18 @@ def lan_ip() -> str:
 def probe_pad(port: str, fix: bool = False) -> dict:
     """Read-only check of the controller port: identify the ESP32 and ask whether the Switch
     sees it. Never presses anything and never changes controller mode or pairing."""
+
     def res(level, key, **kw):
         # key and kw are kept so state() can show the text again if the language changes
-        return {"level": level, "key": key, "kw": kw, "text": t(key, **kw), "port": port, "time": time.time()}
+        return {
+            "level": level,
+            "key": key,
+            "kw": kw,
+            "text": t(key, **kw),
+            "port": port,
+            "time": time.time(),
+        }
+
     if not port:
         return res("bad", "pad.port_missing")
     if port not in {p.device for p in serial.tools.list_ports.comports()}:
@@ -95,7 +104,7 @@ def probe_pad(port: str, fix: bool = False) -> dict:
     again = probe_pad(port)
     if again["level"] == "ok":
         res_ok = res("ok", "pad.reset_ok", board=info["board"], port=port)
-        res_ok["reset"] = True      # the ESP32 was just restarted
+        res_ok["reset"] = True  # the ESP32 was just restarted
         return res_ok
     return res("warn", "pad.reset_failed", port=port)
 
@@ -105,14 +114,26 @@ class App:
         self.http_port = http_port
         self.settings = cfg.load()
         self.lock = threading.Lock()
-        self.last_seen = time.monotonic()   # last /api/state poll from a window
-        self.bye_at: float | None = None    # a window said it was closing
-        self.pad = {"level": "checking", "key": "pad.checking", "kw": {}, "text": t("pad.checking"),
-                    "port": None, "time": None}
-        self.pad_lock = threading.Lock()    # a probe, the manual pad and the hunt never share the port
-        self.manual: c.Controller | None = None    # manual pad connection, closed when idle
+        self.last_seen = time.monotonic()  # last /api/state poll from a window
+        self.bye_at: float | None = None  # a window said it was closing
+        self.pad = {
+            "level": "checking",
+            "key": "pad.checking",
+            "kw": {},
+            "text": t("pad.checking"),
+            "port": None,
+            "time": None,
+        }
+        self.pad_lock = (
+            threading.Lock()
+        )  # a probe, the manual pad and the hunt never share the port
+        self.manual: c.Controller | None = (
+            None  # manual pad connection, closed when idle
+        )
         self.manual_used = 0.0
-        self.fresh_reset = False            # ESP32 just restarted: the console swallows the next press
+        self.fresh_reset = (
+            False  # ESP32 just restarted: the console swallows the next press
+        )
         self.cap: Capture | None = None
         self.cap_error: str | None = None
         self.hunter: Hunter | None = None
@@ -165,8 +186,14 @@ class App:
                 return
             self._close_manual()
             port = self.settings["port"]
-            self.pad = {"level": "checking", "key": "pad.checking_port", "kw": {"port": port},
-                        "text": t("pad.checking_port", port=port), "port": port, "time": None}
+            self.pad = {
+                "level": "checking",
+                "key": "pad.checking_port",
+                "kw": {"port": port},
+                "text": t("pad.checking_port", port=port),
+                "port": port,
+                "time": None,
+            }
             self.pad = probe_pad(port, fix)
             if self.pad.get("reset"):
                 self.fresh_reset = True
@@ -195,7 +222,9 @@ class App:
         while time.monotonic() < deadline:
             _, stamp, jpg = self.cap.latest_jpeg() if self.cap else (0, 0, None)
             if jpg and stamp > after:
-                img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
+                img = cv2.imdecode(
+                    np.frombuffer(jpg, np.uint8), cv2.IMREAD_REDUCED_COLOR_2
+                )
                 return str(classify(img))
             time.sleep(0.03)
         return None
@@ -265,7 +294,7 @@ class App:
                 log.info("manual flee: A on HUIR")
                 return True, t("manual.fleeing")
             Hunter._press(pad, "UP" if s == "battle_menu:fight" else "DOWN")
-            time.sleep(0.35)        # let the cursor move before looking again
+            time.sleep(0.35)  # let the cursor move before looking again
         return False, t("manual.flee_cursor")
 
     def watch_pad(self):
@@ -297,32 +326,52 @@ class App:
         if not self.ensure_capture():
             return False, t("start.capture_failed", error=self.cap_error)
         s = self.settings
-        self.check_pad(fix=True)        # fresh check (restarts an ignored ESP32): a clear reason beats a crash
+        self.check_pad(
+            fix=True
+        )  # fresh check (restarts an ignored ESP32): a clear reason beats a crash
         if self.pad["level"] != "ok":
             return False, self.pad["text"]
         self.last_stop = None
         self.session_times = []
         self.stop_evt = threading.Event()
-        self.profile = profiles.current(self.profile.id)     # pick up edits made while stopped
-        self.hunter = Hunter(s["port"], self.profile, s["camp_slot"], self.on_event,
-                             max_encounters=s["max_encounters"] or None,
-                             save_clip=s["save_clip"], switch_capture=s["switch_capture"],
-                             near_miss_at=cfg.near_miss_at(s))
+        self.profile = profiles.current(
+            self.profile.id
+        )  # pick up edits made while stopped
+        self.hunter = Hunter(
+            s["port"],
+            self.profile,
+            s["camp_slot"],
+            self.on_event,
+            max_encounters=s["max_encounters"] or None,
+            save_clip=s["save_clip"],
+            switch_capture=s["switch_capture"],
+            near_miss_at=cfg.near_miss_at(s),
+        )
 
         def run():
             try:
                 self.hunter.run(self.stop_evt, cap=self.cap)
             except Exception as e:  # noqa: BLE001
                 log.exception("hunt crashed")
-                self.on_event("stop", {"kind": "error", "reason": t("start.crashed", error=e), "clip": None,
-                                       "snapshot": None})
+                self.on_event(
+                    "stop",
+                    {
+                        "kind": "error",
+                        "reason": t("start.crashed", error=e),
+                        "clip": None,
+                        "snapshot": None,
+                    },
+                )
 
-        with self.pad_lock:             # wait for a check in progress to let go of the port
+        with self.pad_lock:  # wait for a check in progress to let go of the port
             self.thread = threading.Thread(target=run, daemon=True)
             self.thread.start()
-        notify.send(s["discord_webhook"], t("discord.started_title"),
-                    t("discord.started_text", name=self.profile.name, n=self.profile.encounters)
-                    + ("" if self.profile.timings else " " + t("discord.calibrate_first")))
+        notify.send(
+            s["discord_webhook"],
+            t("discord.started_title"),
+            t("discord.started_text", name=self.profile.name, n=self.profile.encounters)
+            + ("" if self.profile.timings else " " + t("discord.calibrate_first")),
+        )
         return True, "ok"
 
     # ------------------------------------------------------------------ profiles
@@ -346,7 +395,9 @@ class App:
         prof = profiles.create(name, target)
         ok, msg = self.select_profile(prof.id)
         if ok and old.id != prof.id and old.unused:
-            old.path.unlink(missing_ok=True)    # the placeholder of a fresh install, never hunted with
+            old.path.unlink(
+                missing_ok=True
+            )  # the placeholder of a fresh install, never hunted with
         return ok, msg
 
     def recalibrate(self) -> tuple[bool, str]:
@@ -366,20 +417,32 @@ class App:
     def on_event(self, kind, data):
         s = self.settings
         if kind == "status":
-            self.status = {"phase": data["phase"], "state": data["state"],
-                           "calibration": data.get("calibration")}
+            self.status = {
+                "phase": data["phase"],
+                "state": data["state"],
+                "calibration": data.get("calibration"),
+            }
         elif kind == "calibrated":
-            notify.send(s["discord_webhook"], t("discord.calibrated_title"),
-                        t("discord.calibrated_text", name=self.profile.name))
+            notify.send(
+                s["discord_webhook"],
+                t("discord.calibrated_title"),
+                t("discord.calibrated_text", name=self.profile.name),
+            )
         elif kind == "encounter":
             r = data["result"]
             now = time.time()
             self.session_times.append(now)
-            rec = {"n": data["n"], "profile": self.profile.id, "time": dt.datetime.now().strftime("%H:%M:%S"),
-                   "date": dt.date.today().isoformat(), "flee": r.flee,
-                   "sparkle": round(r.max_sparkle, 2), "pa_alpha": round(r.verdict.alpha, 2),
-                   "gap": round(r.timings["gap"], 3) if "gap" in r.timings else None,
-                   "reasons": r.reasons}
+            rec = {
+                "n": data["n"],
+                "profile": self.profile.id,
+                "time": dt.datetime.now().strftime("%H:%M:%S"),
+                "date": dt.date.today().isoformat(),
+                "flee": r.flee,
+                "sparkle": round(r.max_sparkle, 2),
+                "pa_alpha": round(r.verdict.alpha, 2),
+                "gap": round(r.timings["gap"], 3) if "gap" in r.timings else None,
+                "reasons": r.reasons,
+            }
             if data.get("clip"):
                 rec["clip"] = data["clip"]
             self.encounters.append(rec)
@@ -388,36 +451,69 @@ class App:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             every = s.get("discord_every") or 0
             if r.flee and every and data["n"] % every == 0:
-                notify.send(s["discord_webhook"], t("discord.count_title", n=data["n"]),
-                            t("discord.count_text", rate=self.rate_text()))
+                notify.send(
+                    s["discord_webhook"],
+                    t("discord.count_title", n=data["n"]),
+                    t("discord.count_text", rate=self.rate_text()),
+                )
         elif kind == "stop":
-            self.last_stop = {"kind": data["kind"], "reason": data["reason"], "clip": data["clip"],
-                              "recalibrate": bool(data.get("recalibrate")),
-                              "time": dt.datetime.now().strftime("%H:%M:%S")}
+            self.last_stop = {
+                "kind": data["kind"],
+                "reason": data["reason"],
+                "clip": data["clip"],
+                "recalibrate": bool(data.get("recalibrate")),
+                "time": dt.datetime.now().strftime("%H:%M:%S"),
+            }
             total = self.profile.encounters
             snap = data.get("snapshot")
             small = None
             if snap:
-                img = cv2.imdecode(np.frombuffer(snap, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
-                ok, buf = (cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85]) if img is not None
-                           else (False, None))
+                img = cv2.imdecode(
+                    np.frombuffer(snap, np.uint8), cv2.IMREAD_REDUCED_COLOR_2
+                )
+                ok, buf = (
+                    cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    if img is not None
+                    else (False, None)
+                )
                 small = buf.tobytes() if ok else None
             k = data["kind"]
             if k == "shiny":
-                notify.send(s["discord_webhook"], t("discord.shiny_title"),
-                            t("discord.shiny_text", reason=data["reason"], total=total),
-                            "shiny", small, mention=True, video=data["clip"])
+                notify.send(
+                    s["discord_webhook"],
+                    t("discord.shiny_title"),
+                    t("discord.shiny_text", reason=data["reason"], total=total),
+                    "shiny",
+                    small,
+                    mention=True,
+                    video=data["clip"],
+                )
             elif k == "check":
-                notify.send(s["discord_webhook"], t("discord.check_title"),
-                            t("discord.check_text", reason=data["reason"], total=total), "check", small, mention=True,
-                            video=data["clip"])
+                notify.send(
+                    s["discord_webhook"],
+                    t("discord.check_title"),
+                    t("discord.check_text", reason=data["reason"], total=total),
+                    "check",
+                    small,
+                    mention=True,
+                    video=data["clip"],
+                )
             elif k == "error":
-                notify.send(s["discord_webhook"], t("discord.error_title"),
-                            t("discord.error_text", reason=data["reason"], total=total), "error", small,
-                            video=data["clip"])
+                notify.send(
+                    s["discord_webhook"],
+                    t("discord.error_title"),
+                    t("discord.error_text", reason=data["reason"], total=total),
+                    "error",
+                    small,
+                    video=data["clip"],
+                )
             else:
-                notify.send(s["discord_webhook"], t("discord.stopped_title"),
-                            t("discord.stopped_text", reason=data["reason"], total=total), "user")
+                notify.send(
+                    s["discord_webhook"],
+                    t("discord.stopped_title"),
+                    t("discord.stopped_text", reason=data["reason"], total=total),
+                    "user",
+                )
             if s["beep"] and k in ("shiny", "check"):
                 threading.Thread(target=beep, daemon=True).start()
 
@@ -445,13 +541,23 @@ class App:
             "rate": self.rate_text(),
             "last_stop": self.last_stop,
             "controller_ok": s["port"] in ports,
-            "pad": ({"level": "ok", "text": t("pad.in_use", port=s["port"]), "port": s["port"]}
-                    if self.running else {**self.pad, "text": t(self.pad["key"], **self.pad["kw"])}),
+            "pad": (
+                {
+                    "level": "ok",
+                    "text": t("pad.in_use", port=s["port"]),
+                    "port": s["port"],
+                }
+                if self.running
+                else {**self.pad, "text": t(self.pad["key"], **self.pad["kw"])}
+            ),
             "capture_ok": bool(self.cap and self.cap.alive),
             "capture_error": self.cap_error,
             "recent": list(self.encounters)[-12:][::-1],
-            "settings": {**{k: v for k, v in s.items() if k != "discord_webhook"},
-                         "discord_set": bool(wh), "discord_hint": ("…" + wh[-6:]) if wh else ""},
+            "settings": {
+                **{k: v for k, v in s.items() if k != "discord_webhook"},
+                "discord_set": bool(wh),
+                "discord_hint": ("…" + wh[-6:]) if wh else "",
+            },
             "lan_url": f"http://{lan_ip()}:{self.http_port}" if s["lan"] else None,
         }
 
@@ -466,6 +572,8 @@ class App:
         if img is None:
             return None
         if img.shape[1] != width:
-            img = cv2.resize(img, (width, width * 9 // 16), interpolation=cv2.INTER_AREA)
+            img = cv2.resize(
+                img, (width, width * 9 // 16), interpolation=cv2.INTER_AREA
+            )
         ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])
         return buf.tobytes() if ok else None

@@ -23,13 +23,31 @@ PLACEHOLDER = re.compile(r"\{(\w*)\}")
 # t("key") / i18n.t("key") / T("key") with a literal key ...
 CALL = re.compile(r"""(?<![\w.])(?:i18n\.)?[tT]\(\s*["']([A-Za-z_]+\.[\w.]+)["']""")
 # ... and any other string literal that looks like a key (keys passed to helpers, returned, stored)
-NAMESPACES = "pad|capture|manual|start|profile|settings|discord|stop|phase|stop_title|ui|odds"
+NAMESPACES = (
+    "pad|capture|manual|start|profile|settings|discord|stop|phase|stop_title|ui|odds"
+)
 LITERAL = re.compile(rf"""["']((?:{NAMESPACES})\.[a-z0-9_]+)["']""")
 NOT_KEYS = {"settings.json"}
 # Keys the UI builds from a value: "phase." + phase, "stop_title." + kind
-DYNAMIC = (["phase." + p for p in ("start", "open_menu", "xmenu", "entering", "camp", "camp_menu_open", "camp_menu",
-                                   "leaving", "encounter", "flee", "fleeing", "resetting", "stopped", "starting")]
-           + ["stop_title." + k for k in ("shiny", "check", "error", "user")])
+DYNAMIC = [
+    "phase." + p
+    for p in (
+        "start",
+        "open_menu",
+        "xmenu",
+        "entering",
+        "camp",
+        "camp_menu_open",
+        "camp_menu",
+        "leaving",
+        "encounter",
+        "flee",
+        "fleeing",
+        "resetting",
+        "stopped",
+        "starting",
+    )
+] + ["stop_title." + k for k in ("shiny", "check", "error", "user")]
 
 
 def used_keys() -> dict[str, set[str]]:
@@ -46,12 +64,15 @@ def used_keys() -> dict[str, set[str]]:
 
 
 def test_same_keys():
-    assert set(ES) == set(EN), (sorted(set(ES) ^ set(EN)))
+    assert set(ES) == set(EN), sorted(set(ES) ^ set(EN))
 
 
 def test_same_placeholders():
     for key in ES:
-        a, b = sorted(PLACEHOLDER.findall(ES[key])), sorted(PLACEHOLDER.findall(EN[key]))
+        a, b = (
+            sorted(PLACEHOLDER.findall(ES[key])),
+            sorted(PLACEHOLDER.findall(EN[key])),
+        )
         assert a == b, (key, a, b)
         assert "" not in a, (key, "positional {} placeholder")
 
@@ -67,7 +88,9 @@ def test_t_formats_and_falls_back():
     assert i18n.t("pad.in_use", port="COM5") == "In use by the hunt (COM5)."
     assert i18n.language() == "en"
     assert i18n.t("no.such.key") == "no.such.key"
-    assert i18n.t("pad.in_use") == EN["pad.in_use"]         # missing placeholder: text left as is
+    assert (
+        i18n.t("pad.in_use") == EN["pad.in_use"]
+    )  # missing placeholder: text left as is
     # A key missing from the active language falls back to English.
     i18n._table("es")["test.only_en"] = "only {x}"
     i18n._table("en")["test.only_en"] = "only {x}"
@@ -114,7 +137,11 @@ def test_html_keys_exist():
 def test_every_key_is_used():
     """A key nobody uses is a leftover (or a typo in the code that the other tests would miss)."""
     html = (SRC / "ui" / "index.html").read_text(encoding="utf-8")
-    used = set(used_keys()) | set(re.findall(r'data-i18n(?:-[a-z-]+)?="([^"]+)"', html)) | set(DYNAMIC)
+    used = (
+        set(used_keys())
+        | set(re.findall(r'data-i18n(?:-[a-z-]+)?="([^"]+)"', html))
+        | set(DYNAMIC)
+    )
     unused = sorted(set(ES) - used)
     assert not unused, unused
 

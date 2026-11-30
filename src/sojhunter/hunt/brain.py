@@ -48,8 +48,8 @@ class Counted:
 
 @dataclass
 class Stop:
-    kind: str      # "shiny" | "check" | "error"
-    reason: str    # shown to the user, in the active language
+    kind: str  # "shiny" | "check" | "error"
+    reason: str  # shown to the user, in the active language
     key: str = ""  # i18n key of the reason: compare this, never the translated text
     # Only the dialog lengths were off and nothing pointed at a shiny: offer to recalibrate.
     recalibrate: bool = False
@@ -57,12 +57,17 @@ class Stop:
 
 # How long a screen must hold before we act on it. Measured on the 2026-11-29 21:42 recording (60 fps):
 # false "camp" readings in fades last at most 0.13 s, false "overworld" readings never happened.
-DEBOUNCE = {"camp": 0.3, "overworld": 0.25,
-            "battle_menu": 0.1}   # huge margins (cursor 0-1 vs pills 253); the cursor is still checked before A
+DEBOUNCE = {
+    "camp": 0.3,
+    "overworld": 0.25,
+    "battle_menu": 0.1,
+}  # huge margins (cursor 0-1 vs pills 253); the cursor is still checked before A
 DEBOUNCE_DEFAULT = 0.2
-SETTLE = 0.15                       # ignore frames right after a press (capture latency)
-CONTROLLER_HELP = "stop.controller_help"     # key of the "console ignores the controller" stop
-DEFAULT_CAMP_SLOT = 9                # where the game puts Camp in the X menu
+SETTLE = 0.15  # ignore frames right after a press (capture latency)
+CONTROLLER_HELP = (
+    "stop.controller_help"  # key of the "console ignores the controller" stop
+)
+DEFAULT_CAMP_SLOT = 9  # where the game puts Camp in the X menu
 
 
 class Brain:
@@ -295,7 +300,13 @@ class Brain:
         head = i18n.t("stop.head_shiny") if shiny_like else i18n.t("stop.head_odd")
         recal = bool(getattr(result, "recalibrate", False)) and not shiny_like
         hint = " " + i18n.t("stop.hint_recalibrate") if recal else ""
-        stops = self._stop(kind, "stop.encounter", head=head, reasons="; ".join(result.reasons), hint=hint)
+        stops = self._stop(
+            kind,
+            "stop.encounter",
+            head=head,
+            reasons="; ".join(result.reasons),
+            hint=hint,
+        )
         stops[0].recalibrate = recal
         return stops
 

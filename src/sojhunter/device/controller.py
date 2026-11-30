@@ -17,8 +17,20 @@ HOME, CAPTURE = 1 << 12, 1 << 13
 
 UP, UP_RIGHT, RIGHT, DOWN_RIGHT, DOWN, DOWN_LEFT, LEFT, UP_LEFT, NONE = range(9)
 
-BUTTON_NAMES = {"Y": Y, "B": B, "A": A, "X": X, "L": L, "R": R, "ZL": ZL, "ZR": ZR,
-                "MINUS": MINUS, "PLUS": PLUS, "HOME": HOME, "CAPTURE": CAPTURE}
+BUTTON_NAMES = {
+    "Y": Y,
+    "B": B,
+    "A": A,
+    "X": X,
+    "L": L,
+    "R": R,
+    "ZL": ZL,
+    "ZR": ZR,
+    "MINUS": MINUS,
+    "PLUS": PLUS,
+    "HOME": HOME,
+    "CAPTURE": CAPTURE,
+}
 DPAD_NAMES = {"UP": UP, "RIGHT": RIGHT, "DOWN": DOWN, "LEFT": LEFT}
 
 
@@ -29,13 +41,13 @@ def hard_reset(port: str):
     afterwards (it uses it to take the controller back), so callers must verify that press."""
     s = serial.Serial()
     s.port, s.baudrate = port, 115200
-    s.dtr = s.rts = False       # both released: EN high, IO0 high
+    s.dtr = s.rts = False  # both released: EN high, IO0 high
     s.open()
     try:
-        s.dtr = False           # IO0 high -> normal boot
-        s.rts = True            # EN low -> held in reset
+        s.dtr = False  # IO0 high -> normal boot
+        s.rts = True  # EN low -> held in reset
         time.sleep(0.2)
-        s.rts = False           # EN high -> boots; the console mounts it in < 1 s
+        s.rts = False  # EN high -> boots; the console mounts it in < 1 s
     finally:
         s.close()
     time.sleep(1.0)
@@ -51,12 +63,14 @@ class Controller:
         try:
             self.info = self.dev.handshake()
             deadline = time.monotonic() + ready_timeout
-            while not (self.dev.status() & 2):  # bit1 = ready (USB mounted on the console)
+            while not (
+                self.dev.status() & 2
+            ):  # bit1 = ready (USB mounted on the console)
                 if time.monotonic() > deadline:
                     raise DeviceError("controller not ready on the console")
                 time.sleep(0.2)
         except BaseException:
-            self.dev.close()                    # never leave the port held after a failed connect
+            self.dev.close()  # never leave the port held after a failed connect
             raise
         return self
 

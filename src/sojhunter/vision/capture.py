@@ -25,21 +25,62 @@ from ..winutil import ABOVE_NORMAL, IDLE, NO_WINDOW
 def list_capture_devices() -> list[str]:
     """DirectShow video devices, as ffmpeg names them."""
     try:
-        out = subprocess.run([ffmpeg(), "-hide_banner", "-f", "dshow", "-list_devices", "true", "-i", "dummy"],
-                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
-                             creationflags=NO_WINDOW).stderr
+        out = subprocess.run(
+            [
+                ffmpeg(),
+                "-hide_banner",
+                "-f",
+                "dshow",
+                "-list_devices",
+                "true",
+                "-i",
+                "dummy",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            creationflags=NO_WINDOW,
+        ).stderr
     except Exception:  # noqa: BLE001
         return []
-    return [line.split('"')[1] for line in out.splitlines() if "(video)" in line and '"' in line]
+    return [
+        line.split('"')[1]
+        for line in out.splitlines()
+        if "(video)" in line and '"' in line
+    ]
 
 
 def encode_clip(data: bytes, path, background: bool = False) -> bool:
     """Write concatenated 30 fps JPEGs to an .mp4. In the background: idle priority, 4 threads."""
     if not data:
         return False
-    cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", "30",
-           "-c:v", "mjpeg", "-i", "pipe:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-           "-pix_fmt", "yuv420p", *(["-threads", "4"] if background else []), str(path)]
+    cmd = [
+        ffmpeg(),
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "image2pipe",
+        "-framerate",
+        "30",
+        "-c:v",
+        "mjpeg",
+        "-i",
+        "pipe:0",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-pix_fmt",
+        "yuv420p",
+        *(["-threads", "4"] if background else []),
+        str(path),
+    ]
     flags = NO_WINDOW | (IDLE if background else 0)
     try:
         return subprocess.run(cmd, input=data, creationflags=flags).returncode == 0
@@ -48,15 +89,33 @@ def encode_clip(data: bytes, path, background: bool = False) -> bool:
 
 
 class Capture:
-    def __init__(self, device: str, width: int = 1920, height: int = 1080, fps: int = 60):
+    def __init__(
+        self, device: str, width: int = 1920, height: int = 1080, fps: int = 60
+    ):
         if not device:
             raise RuntimeError("no capture card chosen")
         self.cmd = [
-            ffmpeg(), "-hide_banner", "-loglevel", "error",
-            "-f", "dshow", "-rtbufsize", "256M",
-            "-vcodec", "mjpeg", "-video_size", f"{width}x{height}", "-framerate", str(fps),
-            "-i", f"video={device}",
-            "-c:v", "copy", "-f", "image2pipe", "pipe:1",
+            ffmpeg(),
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "dshow",
+            "-rtbufsize",
+            "256M",
+            "-vcodec",
+            "mjpeg",
+            "-video_size",
+            f"{width}x{height}",
+            "-framerate",
+            str(fps),
+            "-i",
+            f"video={device}",
+            "-c:v",
+            "copy",
+            "-f",
+            "image2pipe",
+            "pipe:1",
         ]
         self.proc: subprocess.Popen | None = None
         self.cond = threading.Condition()
@@ -71,14 +130,21 @@ class Capture:
     # -- lifecycle --
     def start(self, timeout: float = 10.0):
         # Above normal: the capture stamps the frames the judge times, so it must not lag.
-        self.proc = subprocess.Popen(self.cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, bufsize=0,
-                                     creationflags=NO_WINDOW | ABOVE_NORMAL)
+        self.proc = subprocess.Popen(
+            self.cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+            creationflags=NO_WINDOW | ABOVE_NORMAL,
+        )
         threading.Thread(target=self._reader, daemon=True).start()
         with self.cond:
             if not self.cond.wait_for(lambda: self.count > 0, timeout=timeout):
                 self.stop()
-                raise RuntimeError("capture card produced no frames (is another program using it?)")
+                raise RuntimeError(
+                    "capture card produced no frames (is another program using it?)"
+                )
         return self
 
     def stop(self):
@@ -114,8 +180,8 @@ class Capture:
                     if s:
                         del buf[:s]
                     break
-                jpg = bytes(buf[s:e + 2])
-                del buf[:e + 2]
+                jpg = bytes(buf[s : e + 2])
+                del buf[: e + 2]
                 with self.cond:
                     self.jpg = jpg
                     self.stamp = time.monotonic()
@@ -167,6 +233,10 @@ class Capture:
             idx, stamp, jpg = self.count, self.stamp, self.jpg
         if self._decoded[0] == idx:
             return idx, stamp, self._decoded[1]
-        img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR) if jpg else None
+        img = (
+            cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+            if jpg
+            else None
+        )
         self._decoded = (idx, img)
         return idx, stamp, img

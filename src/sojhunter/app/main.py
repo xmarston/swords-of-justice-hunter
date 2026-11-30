@@ -1,8 +1,8 @@
 """Start-up: logging, priority, the web server and the app window, and the app's lifetime.
 
-    python -m sojhunter               # normal use
-    python -m sojhunter --no-window   # server only, open http://127.0.0.1:8765 yourself
-    python -m sojhunter --self-test   # check this install can run a hunt (exit code 0 = fine)
+python -m sojhunter               # normal use
+python -m sojhunter --no-window   # server only, open http://127.0.0.1:8765 yourself
+python -m sojhunter --self-test   # check this install can run a hunt (exit code 0 = fine)
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from .state import DEFAULT_PORT, App
 from .window import open_window, port_in_use, wait_listening
 
 log = logging.getLogger("app")
-REUSE_WAIT = 2.5      # seconds to listen for an open window (it polls every second) before opening one
+REUSE_WAIT = 2.5  # seconds to listen for an open window (it polls every second) before opening one
 
 
 def self_test() -> int:
@@ -33,6 +33,7 @@ def self_test() -> int:
     problems = []
     try:
         from ..hunt.runner import _sparkle_pool
+
         _sparkle_pool().shutdown()
     except Exception as e:  # noqa: BLE001
         problems.append(f"sparkle worker processes: {e!r}")
@@ -45,10 +46,20 @@ def self_test() -> int:
             problems.append(f"missing translations: {code}")
     try:
         ff = ffmpeg()
-        devices = subprocess.run([ff, "-hide_banner", "-devices"], capture_output=True, text=True,
-                                 timeout=20, creationflags=NO_WINDOW).stdout
-        build = subprocess.run([ff, "-hide_banner", "-version"], capture_output=True, text=True,
-                               timeout=20, creationflags=NO_WINDOW).stdout
+        devices = subprocess.run(
+            [ff, "-hide_banner", "-devices"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            creationflags=NO_WINDOW,
+        ).stdout
+        build = subprocess.run(
+            [ff, "-hide_banner", "-version"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            creationflags=NO_WINDOW,
+        ).stdout
         if "dshow" not in devices:
             problems.append(f"{ff} cannot read capture cards (no dshow)")
         if "--enable-libx264" not in build:
@@ -62,18 +73,32 @@ def self_test() -> int:
 
 
 def main():
-    if sys.stdout is None:          # pythonw: no console; give libraries somewhere to print
+    if sys.stdout is None:  # pythonw: no console; give libraries somewhere to print
         sys.stdout = sys.stderr = open(os.devnull, "w")
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-window", action="store_true", help="only run the server")
-    ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="web UI port (default %(default)s)")
-    ap.add_argument("--self-test", action="store_true", help="check this install, then exit")
+    ap.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help="web UI port (default %(default)s)",
+    )
+    ap.add_argument(
+        "--self-test", action="store_true", help="check this install, then exit"
+    )
     args = ap.parse_args()
 
     LOGS.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-                        handlers=[logging.FileHandler(LOGS / f"app-{dt.date.today():%Y%m%d}.log", encoding="utf-8")]
-                        + ([logging.StreamHandler()] if sys.stdout else []))
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[
+            logging.FileHandler(
+                LOGS / f"app-{dt.date.today():%Y%m%d}.log", encoding="utf-8"
+            )
+        ]
+        + ([logging.StreamHandler()] if sys.stdout else []),
+    )
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     log.info("%s %s, data in %s", APP_NAME, __version__, HOME)
     if not above_normal_priority():
@@ -84,7 +109,7 @@ def main():
     port = args.port
     url = f"http://127.0.0.1:{port}/"
 
-    if port_in_use(port):          # already running: just show it
+    if port_in_use(port):  # already running: just show it
         if not args.no_window:
             open_window(url)
         return
@@ -94,11 +119,13 @@ def main():
     threading.Thread(target=app.watch_pad, daemon=True).start()
     host = "0.0.0.0" if app.settings["lan"] else "127.0.0.1"
     web = make_server(app)
+
     def serve():
         try:
             web.run(host=host, port=port, threaded=True, use_reloader=False)
         except BaseException:
             log.exception("web server crashed")
+
     threading.Thread(target=serve, daemon=True).start()
     log.info("UI on %s (host %s)", url, host)
 

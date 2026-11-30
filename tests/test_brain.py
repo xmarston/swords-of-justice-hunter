@@ -15,11 +15,11 @@ from sojhunter.hunt import brain as b  # noqa: E402
 from sojhunter.vision.detectors import State  # noqa: E402
 
 CAMP_ITEMS = ("toys", "cooking", "leave")
-CAMP, OPTIONS = 9, 8          # the game's default X menu layout
+CAMP, OPTIONS = 9, 8  # the game's default X menu layout
 BATTLE_ITEMS = ("fight", "pokemon", "bag", "run")
 FPS = 60
 
-i18n.set_language("es")      # the tests read reasons in Spanish
+i18n.set_language("es")  # the tests read reasons in Spanish
 
 
 @dataclass
@@ -34,6 +34,7 @@ class FakeResult:
     def verdict(self):
         class V:
             shiny = self.pa_shiny
+
         return V()
 
 
@@ -42,9 +43,9 @@ class FakeGame:
         self.screen = screen
         self.xcursor = xcursor
         self.camp, self.options = camp, options
-        self.script = []          # [(until_t, screen)], then self.after
+        self.script = []  # [(until_t, screen)], then self.after
         self.after = screen
-        self.ignore = 0           # presses to ignore
+        self.ignore = 0  # presses to ignore
         self.dead = False
         self.no_encounter = 0
         self.flee_fail = 0
@@ -111,9 +112,22 @@ class FakeGame:
                     self.no_encounter -= 1
                     self.play(t, [(2.7, "black"), (1.0, "other")], "overworld")
                 else:
-                    self.play(t, [(2.7, "black"), (0.3, "other"), (0.3, "overworld"), (0.8, "other"),
-                                  (0.1, "white"), (1.5, "other"), (2.2, "battle_dialog"), (0.4, "other"),
-                                  (2.5, "battle_dialog"), (1.2, "other")], "battle_menu:fight")
+                    self.play(
+                        t,
+                        [
+                            (2.7, "black"),
+                            (0.3, "other"),
+                            (0.3, "overworld"),
+                            (0.8, "other"),
+                            (0.1, "white"),
+                            (1.5, "other"),
+                            (2.2, "battle_dialog"),
+                            (0.4, "other"),
+                            (2.5, "battle_dialog"),
+                            (1.2, "other"),
+                        ],
+                        "battle_menu:fight",
+                    )
         elif name == "battle_menu":
             i = BATTLE_ITEMS.index(det)
             if key == "UP":
@@ -123,10 +137,20 @@ class FakeGame:
             elif key == "A" and det == "run":
                 if self.flee_fail:
                     self.flee_fail -= 1
-                    self.play(t, [(0.7, "battle_dialog"), (1.0, "other")], "battle_menu:fight")
+                    self.play(
+                        t, [(0.7, "battle_dialog"), (1.0, "other")], "battle_menu:fight"
+                    )
                 else:
-                    self.play(t, [(0.7, "battle_dialog"), (1.5, "other"), (1.0, "black"), (0.3, "other")],
-                              "overworld")
+                    self.play(
+                        t,
+                        [
+                            (0.7, "battle_dialog"),
+                            (1.5, "other"),
+                            (1.0, "black"),
+                            (0.3, "other"),
+                        ],
+                        "overworld",
+                    )
 
 
 def simulate(game, results=None, max_counted=3, limit=600.0):
@@ -153,7 +177,9 @@ def simulate(game, results=None, max_counted=3, limit=600.0):
                 while not game.at(t).startswith("battle_menu"):
                     t += 1 / FPS
                     assert t < limit
-                t += 0.15 + getattr(game, "judge_delay", 0.0)   # sparkle analysis can lag
+                t += 0.15 + getattr(
+                    game, "judge_delay", 0.0
+                )  # sparkle analysis can lag
                 res = results.pop(0) if results else FakeResult()
                 in_battle_since = None
                 game.verdicts.append(t)
@@ -205,20 +231,31 @@ def test_dead_controller_stops_with_help():
     g = FakeGame()
     g.dead = True
     counted, stops, *_ = simulate(g)
-    assert counted == 0 and stops and stops[0].kind == "error" and "ESP32" in stops[0].reason
+    assert (
+        counted == 0
+        and stops
+        and stops[0].kind == "error"
+        and "ESP32" in stops[0].reason
+    )
 
 
 def test_shiny_stops_and_never_presses_again():
     g = FakeGame()
-    counted, stops, brain, game = simulate(g, results=[FakeResult(), FakeResult(False, ["sparkles alpha 2.4"], 2.4)])
+    counted, stops, brain, game = simulate(
+        g, results=[FakeResult(), FakeResult(False, ["sparkles alpha 2.4"], 2.4)]
+    )
     assert counted == 1 and stops and stops[0].kind == "shiny"
     last_salir = max(t for t, k, s in game.presses if s == "camp_menu:leave")
-    assert not [p for p in game.presses if p[0] > last_salir + 0.5], "pressed something after the shiny battle began"
+    assert not [p for p in game.presses if p[0] > last_salir + 0.5], (
+        "pressed something after the shiny battle began"
+    )
     assert brain.observe(9999, State("battle_menu", "fight")) == []
 
 
 def test_odd_encounter_is_check_not_flee():
-    counted, stops, *_ = simulate(FakeGame(), results=[FakeResult(False, ["gap 1.30s (normal 0.42s)"])])
+    counted, stops, *_ = simulate(
+        FakeGame(), results=[FakeResult(False, ["gap 1.30s (normal 0.42s)"])]
+    )
     assert counted == 0 and stops and stops[0].kind == "check"
 
 
@@ -268,7 +305,11 @@ def test_camp_menu_double_right_with_one_dropped():
     g.drop_right_once = True
     counted, stops, brain, game = simulate(g)
     assert counted == 3 and not stops
-    assert not [p for p in game.presses if p[1] == "A" and p[2] != "camp_menu:leave" and p[2].startswith("camp_menu")]
+    assert not [
+        p
+        for p in game.presses
+        if p[1] == "A" and p[2] != "camp_menu:leave" and p[2].startswith("camp_menu")
+    ]
 
 
 def test_slow_verdict_still_flees():
@@ -283,7 +324,9 @@ def test_slow_verdict_still_flees():
 def test_camp_in_another_slot():
     # Players can rearrange the X menu: Camp in the top row, cursor starting far from it.
     for camp, start in ((2, 9), (0, 5), (5, 4)):
-        counted, stops, brain, game = simulate(FakeGame(xcursor=start, camp=camp, options=8 if camp != 8 else 7))
+        counted, stops, brain, game = simulate(
+            FakeGame(xcursor=start, camp=camp, options=8 if camp != 8 else 7)
+        )
         assert counted == 3 and not stops, (camp, start, stops)
 
 

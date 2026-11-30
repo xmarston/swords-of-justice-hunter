@@ -28,12 +28,12 @@ import cv2
 import numpy as np
 
 # --- PA settings (PokemonSwSh_Settings.cpp / ShinyEncounterDetector.cpp) -------
-DETECTION_BOX = (0.5, 0.05, 0.5, 0.70)          # x, y, w, h fractions
-THRESHOLDS = (0xA0, 0xB0, 0xC0, 0xD0)           # R and G both >= this
+DETECTION_BOX = (0.5, 0.05, 0.5, 0.70)  # x, y, w, h fractions
+THRESHOLDS = (0xA0, 0xB0, 0xC0, 0xD0)  # R and G both >= this
 BALL_ALPHA, STAR_ALPHA, SQUARE_ALPHA, LINE_ALPHA = 0.4, 0.5, 0.3, 0.3
 DIALOG_ALPHA = 1.2
 ALPHA_THRESHOLD = 2.0
-SHINY_DIALOG_DELAY_MS = 2300                     # bonus window: [-300, +500] ms around it
+SHINY_DIALOG_DELAY_MS = 2300  # bonus window: [-300, +500] ms around it
 STAR_ANGLE_TOL = 10.0
 SQUARE_MAX_DEVIATION = 0.04
 LINE_MIN_WIDTH = 100
@@ -50,11 +50,12 @@ def _cround(x: float) -> float:
 @dataclass
 class Obj:
     """One 4-connected blob, in its own bounding box (PA's WaterfillObject)."""
-    mask: np.ndarray        # bool, h x w, only this object's pixels
+
+    mask: np.ndarray  # bool, h x w, only this object's pixels
     min_x: int
     min_y: int
     area: int
-    cx: float               # centre of gravity, local coords
+    cx: float  # centre of gravity, local coords
     cy: float
 
     @property
@@ -67,19 +68,32 @@ class Obj:
 
 
 def find_objects(binary: np.ndarray, min_area: int):
-    n, labels, st, cents = cv2.connectedComponentsWithStats(binary.view(np.uint8), connectivity=4)
+    n, labels, st, cents = cv2.connectedComponentsWithStats(
+        binary.view(np.uint8), connectivity=4
+    )
     for i in range(1, n):
         x, y, w, h, area = st[i]
         if area < min_area:
             continue
-        mask = labels[y:y + h, x:x + w] == i
-        yield Obj(mask, int(x), int(y), int(area), float(cents[i][0] - x), float(cents[i][1] - y))
+        mask = labels[y : y + h, x : x + w] == i
+        yield Obj(
+            mask,
+            int(x),
+            int(y),
+            int(area),
+            float(cents[i][0] - x),
+            float(cents[i][1] - y),
+        )
 
 
 def _regions(mask: np.ndarray):
     """Sub-blobs of a mask as (area, cx, cy), in PA's order (by area, ascending)."""
-    n, labels, st, cents = cv2.connectedComponentsWithStats(mask.view(np.uint8), connectivity=4)
-    regs = [(int(st[i][4]), float(cents[i][0]), float(cents[i][1])) for i in range(1, n)]
+    n, labels, st, cents = cv2.connectedComponentsWithStats(
+        mask.view(np.uint8), connectivity=4
+    )
+    regs = [
+        (int(st[i][4]), float(cents[i][0]), float(cents[i][1])) for i in range(1, n)
+    ]
     regs.sort(key=lambda r: r[0])  # stable: ties keep raster order
     return regs
 
@@ -140,7 +154,9 @@ class Radial:
             for t in angles:
                 n = t - base
                 q = int(_cround(n / 72))
-                points |= 1 << ((q if q >= 0 else q + 2 ** 64) % 5)  # size_t cast, as in PA
+                points |= 1 << (
+                    (q if q >= 0 else q + 2**64) % 5
+                )  # size_t cast, as in PA
                 if abs(n - 72 * q) > STAR_ANGLE_TOL:
                     bad += 1
             if points & 0x1F != 0x1F:
@@ -191,7 +207,9 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
     # --- hole check
     inv = (~m).view(np.uint8)
     n, labels, st, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
-    border = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+    border = np.unique(
+        np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])
+    )
     border = border[border != 0]
     background = np.isin(labels, border)
     bg_area = int(background.sum())
@@ -206,17 +224,19 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
         return False
 
     # --- locally furthest points
-    ys, xs = np.nonzero(m)            # raster order, like PA
+    ys, xs = np.nonzero(m)  # raster order, like PA
     pad = np.pad(m, 1)
+
     def nb(dy, dx):
         return pad[ys + 1 + dy, xs + 1 + dx]
+
     dx0, dy0 = xs - cx, ys - cy
     my = dx0 * dx0 + dy0 * dy0
     skip = np.zeros(len(xs), bool)
-    skip |= ((dx0 + 1) ** 2 > dx0 ** 2) & nb(0, 1)
-    skip |= ((dx0 - 1) ** 2 > dx0 ** 2) & nb(0, -1)
-    skip |= ((dy0 + 1) ** 2 > dy0 ** 2) & nb(1, 0)
-    skip |= ((dy0 - 1) ** 2 > dy0 ** 2) & nb(-1, 0)
+    skip |= ((dx0 + 1) ** 2 > dx0**2) & nb(0, 1)
+    skip |= ((dx0 - 1) ** 2 > dx0**2) & nb(0, -1)
+    skip |= ((dy0 + 1) ** 2 > dy0**2) & nb(1, 0)
+    skip |= ((dy0 - 1) ** 2 > dy0**2) & nb(-1, 0)
     for ddx, ddy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
         skip |= ((dx0 + ddx) ** 2 + (dy0 + ddy) ** 2 > my) & nb(ddy, ddx)
     keep = ~skip
@@ -226,7 +246,7 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
     dist = np.sqrt(my[keep].astype(np.float64))
     ang = np.degrees(np.arctan2(py - cy, px - cx))
 
-    by_angle = {}                      # first point per exact angle wins (std::map::emplace)
+    by_angle = {}  # first point per exact angle wins (std::map::emplace)
     far0 = None
     best = 0.0
     for i in range(len(px)):
@@ -286,7 +306,12 @@ def is_square(obj: Obj, max_deviation: float = SQUARE_MAX_DEVIATION) -> bool:
         i0, i1 = np.searchsorted(ea, lo_a, "left"), np.searchsorted(ea, hi_a, "left")
         if i1 <= i0:
             return 0.0
-        x0, y0, x1, y1 = float(px[lo_i]), float(py[lo_i]), float(px[hi_i]), float(py[hi_i])
+        x0, y0, x1, y1 = (
+            float(px[lo_i]),
+            float(py[lo_i]),
+            float(px[hi_i]),
+            float(py[hi_i]),
+        )
         xs_, ys_ = ex[i0:i1], ey[i0:i1]
         if x0 == x1:
             return float(((xs_ - x0) ** 2).sum())
@@ -346,8 +371,10 @@ class SparkleSet:
         return BALL_ALPHA * len(self.balls) + self.alpha_star + self.alpha_square
 
     def __str__(self):
-        return (f"alpha={self.alpha:.1f} balls={len(self.balls)} stars={len(self.stars)} "
-                f"squares={len(self.squares)} lines={len(self.lines)}")
+        return (
+            f"alpha={self.alpha:.1f} balls={len(self.balls)} stars={len(self.stars)} "
+            f"squares={len(self.squares)} lines={len(self.lines)}"
+        )
 
 
 def sparkles(frame_bgr: np.ndarray) -> SparkleSet:
@@ -355,8 +382,8 @@ def sparkles(frame_bgr: np.ndarray) -> SparkleSet:
     H, W = frame_bgr.shape[:2]
     x, y, w, h = DETECTION_BOX
     x0, y0 = int(x * W), int(y * H)
-    crop = frame_bgr[y0:int((y + h) * H), x0:int((x + w) * W)]
-    rg = np.minimum(crop[..., 2], crop[..., 1])       # pixel passes if R and G >= threshold
+    crop = frame_bgr[y0 : int((y + h) * H), x0 : int((x + w) * W)]
+    rg = np.minimum(crop[..., 2], crop[..., 1])  # pixel passes if R and G >= threshold
     best = SparkleSet()
     for th in THRESHOLDS:
         s = SparkleSet()
@@ -380,7 +407,7 @@ def sparkles(frame_bgr: np.ndarray) -> SparkleSet:
 @dataclass
 class Verdict:
     shiny: bool
-    kind: str                 # "not_shiny", "star", "square", "unknown_shiny"
+    kind: str  # "not_shiny", "star", "square", "unknown_shiny"
     alpha: float
     sparkle_alpha: float
     star_alpha: float
@@ -390,8 +417,10 @@ class Verdict:
 
     def __str__(self):
         gap = f"{self.wild_gap_ms:.0f}ms" if self.wild_gap_ms is not None else "?"
-        return (f"{self.kind} alpha={self.alpha:.2f} (sparkles {self.sparkle_alpha:.2f}, "
-                f"star {self.star_alpha:.2f}, square {self.square_alpha:.2f}, gap {gap})")
+        return (
+            f"{self.kind} alpha={self.alpha:.2f} (sparkles {self.sparkle_alpha:.2f}, "
+            f"star {self.star_alpha:.2f}, square {self.square_alpha:.2f}, gap {gap})"
+        )
 
 
 class EncounterTracker:
@@ -399,6 +428,7 @@ class EncounterTracker:
     Feed every frame from the start of the battle until the battle menu shows.
     Mirrors PA's EncounterDialogTracker + ShinySparkleAggregator.
     """
+
     BEFORE, WILD, YOURS, POST = range(4)
 
     def __init__(self, start_time: float):
@@ -446,7 +476,10 @@ class EncounterTracker:
     def verdict(self) -> Verdict:
         alpha = self.best_overall
         g = self.wild_gap_ms
-        if g is not None and SHINY_DIALOG_DELAY_MS - 300 <= g <= SHINY_DIALOG_DELAY_MS + 500:
+        if (
+            g is not None
+            and SHINY_DIALOG_DELAY_MS - 300 <= g <= SHINY_DIALOG_DELAY_MS + 500
+        ):
             alpha += DIALOG_ALPHA
         if alpha < ALPHA_THRESHOLD:
             kind = "not_shiny"
@@ -456,5 +489,13 @@ class EncounterTracker:
             kind = "square"
         else:
             kind = "unknown_shiny"
-        return Verdict(kind != "not_shiny", kind, alpha, self.best_overall, self.best_star,
-                       self.best_square, g, self.best_frame)
+        return Verdict(
+            kind != "not_shiny",
+            kind,
+            alpha,
+            self.best_overall,
+            self.best_star,
+            self.best_square,
+            g,
+            self.best_frame,
+        )

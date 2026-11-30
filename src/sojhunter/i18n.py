@@ -23,13 +23,15 @@ LANGUAGES = {"es": "Español", "en": "English"}
 FALLBACK = "en"
 
 _tables: dict[str, dict[str, str]] = {}
-_lang: str | None = None        # active language; None = not chosen yet (system language)
+_lang: str | None = None  # active language; None = not chosen yet (system language)
 
 
 def _table(code: str) -> dict[str, str]:
     if code not in _tables:
         try:
-            _tables[code] = json.loads((LOCALES / f"{code}.json").read_text(encoding="utf-8"))
+            _tables[code] = json.loads(
+                (LOCALES / f"{code}.json").read_text(encoding="utf-8")
+            )
         except (OSError, ValueError):
             log.exception("cannot load locale %s", code)
             _tables[code] = {}
@@ -37,10 +39,11 @@ def _table(code: str) -> dict[str, str]:
 
 
 def system_language() -> str:
-    """"es" when the Windows display language is Spanish, else "en"."""
+    """ "es" when the Windows display language is Spanish, else "en"."""
     if sys.platform == "win32":
         try:
             import ctypes
+
             lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
             return "es" if (lang_id & 0x3FF) == 0x0A else "en"
         except Exception:  # noqa: BLE001
