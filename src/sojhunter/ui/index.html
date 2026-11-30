@@ -18,70 +18,70 @@
 
     <div class="controls">
       <button id="startBtn" class="btn start" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>Iniciar caza
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span data-i18n="ui.start">Iniciar caza</span>
       </button>
       <button id="stopBtn" class="btn stop" type="button" hidden>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>Parar
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg><span data-i18n="ui.stop">Parar</span>
       </button>
-      <p id="controlMsg" class="hint">Parar nunca pulsa nada más en la Switch.</p>
+      <p id="controlMsg" class="hint" data-i18n="ui.stop_hint">Parar nunca pulsa nada más en la Switch.</p>
     </div>
 
     <div class="rule"></div>
 
     <form id="settings" class="settings" autocomplete="off" onsubmit="return false">
-      <h2>AJUSTES</h2>
-      <label>Puerto del mando
+      <h2 data-i18n="ui.settings">AJUSTES</h2>
+      <label><span data-i18n="ui.port">Puerto del mando</span>
         <select id="port" name="port"></select>
       </label>
       <div class="pad-status" aria-live="polite">
         <i id="padDot" class="dot"></i>
-        <span id="padText" class="grow">Comprobando el mando…</span>
-        <button id="checkPad" class="btn small" type="button">Comprobar</button>
+        <span id="padText" class="grow" data-i18n="pad.checking">Comprobando el mando…</span>
+        <button id="checkPad" class="btn small" type="button" data-i18n="ui.check">Comprobar</button>
       </div>
-      <label>Capturadora
+      <label><span data-i18n="ui.capture">Capturadora</span>
         <select id="capture" name="capture"></select>
       </label>
-      <label>Parar tras N encuentros
-        <input id="max_encounters" name="max_encounters" type="number" min="1" placeholder="Sin límite">
+      <label><span data-i18n="ui.max_encounters">Parar tras N encuentros</span>
+        <input id="max_encounters" name="max_encounters" type="number" min="1" placeholder="Sin límite" data-i18n-placeholder="ui.no_limit">
       </label>
-      <label class="check"><input id="beep" name="beep" type="checkbox">Pitido si para</label>
-      <label class="check"><input id="save_clip" name="save_clip" type="checkbox">Guardar vídeo al parar</label>
-      <label class="check"><input id="switch_capture" name="switch_capture" type="checkbox">Grabar en la Switch si para</label>
-      <label class="check"><input id="lan" name="lan" type="checkbox">Ver desde el móvil</label>
+      <label class="check"><input id="beep" name="beep" type="checkbox"><span data-i18n="ui.beep">Pitido si para</span></label>
+      <label class="check"><input id="save_clip" name="save_clip" type="checkbox"><span data-i18n="ui.save_clip">Guardar vídeo al parar</span></label>
+      <label class="check"><input id="switch_capture" name="switch_capture" type="checkbox"><span data-i18n="ui.switch_capture">Grabar en la Switch si para</span></label>
+      <label class="check"><input id="lan" name="lan" type="checkbox"><span data-i18n="ui.lan">Ver desde el móvil</span></label>
       <p id="lanNote" class="hint" hidden></p>
 
-      <h2 class="sub">DISCORD</h2>
-      <label>Webhook
+      <h2 class="sub" data-i18n="ui.discord">DISCORD</h2>
+      <label><span data-i18n="ui.webhook">Webhook</span>
         <input id="discord_webhook" name="discord_webhook" type="password" placeholder="https://discord.com/api/webhooks/…">
       </label>
-      <label>Aviso de progreso cada N encuentros
-        <input id="discord_every" name="discord_every" type="number" min="0" placeholder="Nunca">
+      <label><span data-i18n="ui.discord_every">Aviso de progreso cada N encuentros</span>
+        <input id="discord_every" name="discord_every" type="number" min="0" placeholder="Nunca" data-i18n-placeholder="ui.never">
       </label>
       <div class="row">
-        <button id="testDiscord" class="btn small" type="button">Probar</button>
+        <button id="testDiscord" class="btn small" type="button" data-i18n="ui.test">Probar</button>
         <span id="discordMsg" class="hint"></span>
       </div>
     </form>
 
     <div class="grow"></div>
     <div class="devices">
-      <span><i id="dotPad" class="dot"></i>Mando</span>
-      <span><i id="dotCap" class="dot"></i>Capturadora</span>
+      <span><i id="dotPad" class="dot"></i><span data-i18n="ui.device_pad">Mando</span></span>
+      <span><i id="dotCap" class="dot"></i><span data-i18n="ui.capture">Capturadora</span></span>
     </div>
   </aside>
 
   <main class="main">
     <div class="stats">
       <div class="card">
-        <span class="label">Encuentros totales</span>
+        <span class="label" data-i18n="ui.total">Encuentros totales</span>
         <span id="total" class="big">—</span>
       </div>
       <div class="card">
-        <span class="label">Estado</span>
+        <span class="label" data-i18n="ui.state">Estado</span>
         <span id="phase" class="phase">—</span>
       </div>
       <div class="card">
-        <span class="label">Ritmo</span>
+        <span class="label" data-i18n="ui.rate">Ritmo</span>
         <span id="rate" class="big">—</span>
       </div>
     </div>
@@ -94,36 +94,36 @@
 
     <div class="stage">
     <div class="video">
-      <img id="live" alt="Imagen en directo de la capturadora">
+      <img id="live" alt="Imagen en directo de la capturadora" data-i18n-alt="ui.live">
       <div id="videoMsg" class="video-msg" hidden>
-        <span id="videoText">Imagen en directo de la capturadora</span>
-        <button id="retryCap" class="btn small" type="button" hidden>Reintentar</button>
+        <span id="videoText" data-i18n="ui.live">Imagen en directo de la capturadora</span>
+        <button id="retryCap" class="btn small" type="button" hidden data-i18n="ui.retry">Reintentar</button>
       </div>
       <span id="screenTag" class="tag" hidden></span>
     </div>
 
     <!-- Manual pad: laid out on the design canvas first (option 1, "junto al vídeo"). -->
-    <section id="pad" class="pad" aria-label="Mando manual">
+    <section id="pad" class="pad" aria-label="Mando manual" data-i18n-aria-label="ui.manual_pad">
       <div class="pad-head">
-        <h2>MANDO MANUAL</h2>
-        <span id="padNote" class="hint">Solo con la caza parada</span>
+        <h2 data-i18n="ui.manual_pad_title">MANDO MANUAL</h2>
+        <span id="padNote" class="hint" data-i18n="ui.pad_only_stopped">Solo con la caza parada</span>
       </div>
       <div class="pad-row">
         <button class="pk shoulder" type="button" data-key="L" aria-label="L">L</button>
         <div class="pad-sys">
-          <button class="pk round" type="button" data-key="MINUS" aria-label="Menos">−</button>
+          <button class="pk round" type="button" data-key="MINUS" aria-label="Menos" data-i18n-aria-label="ui.pad_minus">−</button>
           <button class="pk round" type="button" data-key="HOME" aria-label="HOME"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 L12 4 L20 11 V20 H4 Z"/></svg></button>
-          <button class="pk round" type="button" data-key="PLUS" aria-label="Más">+</button>
+          <button class="pk round" type="button" data-key="PLUS" aria-label="Más" data-i18n-aria-label="ui.pad_plus">+</button>
         </div>
         <button class="pk shoulder" type="button" data-key="R" aria-label="R">R</button>
       </div>
       <div class="pad-row center">
-        <div class="cross" role="group" aria-label="Cruceta">
-          <span></span><button class="pk dpad" type="button" data-key="UP" aria-label="Arriba"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5 L20 17 H4 Z"/></svg></button><span></span>
-          <button class="pk dpad" type="button" data-key="LEFT" aria-label="Izquierda"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 12 L17 4 V20 Z"/></svg></button><span class="hub"></span><button class="pk dpad" type="button" data-key="RIGHT" aria-label="Derecha"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 12 L7 4 V20 Z"/></svg></button>
-          <span></span><button class="pk dpad" type="button" data-key="DOWN" aria-label="Abajo"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 19 L4 7 H20 Z"/></svg></button><span></span>
+        <div class="cross" role="group" aria-label="Cruceta" data-i18n-aria-label="ui.pad_dpad">
+          <span></span><button class="pk dpad" type="button" data-key="UP" aria-label="Arriba" data-i18n-aria-label="ui.pad_up"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5 L20 17 H4 Z"/></svg></button><span></span>
+          <button class="pk dpad" type="button" data-key="LEFT" aria-label="Izquierda" data-i18n-aria-label="ui.pad_left"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 12 L17 4 V20 Z"/></svg></button><span class="hub"></span><button class="pk dpad" type="button" data-key="RIGHT" aria-label="Derecha" data-i18n-aria-label="ui.pad_right"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 12 L7 4 V20 Z"/></svg></button>
+          <span></span><button class="pk dpad" type="button" data-key="DOWN" aria-label="Abajo" data-i18n-aria-label="ui.pad_down"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 19 L4 7 H20 Z"/></svg></button><span></span>
         </div>
-        <div class="cross" role="group" aria-label="Botones A, B, X, Y">
+        <div class="cross" role="group" aria-label="Botones A, B, X, Y" data-i18n-aria-label="ui.pad_face">
           <span></span><button class="pk face" type="button" data-key="X" aria-label="X">X</button><span></span>
           <button class="pk face" type="button" data-key="Y" aria-label="Y">Y</button><span></span><button class="pk face primary" type="button" data-key="A" aria-label="A">A</button>
           <span></span><button class="pk face" type="button" data-key="B" aria-label="B">B</button><span></span>
@@ -131,31 +131,31 @@
       </div>
       <div class="rule"></div>
       <div class="pad-macros">
-        <button class="pk macro" type="button" data-key="FLEE">Huir del combate</button>
-        <button class="pk macro" type="button" data-key="CLOSE">Cerrar menús (B ×3)</button>
+        <button class="pk macro" type="button" data-key="FLEE" data-i18n="ui.pad_flee">Huir del combate</button>
+        <button class="pk macro" type="button" data-key="CLOSE" data-i18n="ui.pad_close">Cerrar menús (B ×3)</button>
       </div>
-      <p id="padMsg" class="hint">Cada botón es una pulsación corta en la Switch.</p>
+      <p id="padMsg" class="hint" data-i18n="ui.pad_hint">Cada botón es una pulsación corta en la Switch.</p>
     </section>
   </div>
 
     <!-- Shiny odds: laid out on the design canvas first (option 2, "panel con curva"). -->
-    <section id="odds" class="odds" aria-label="Probabilidad shiny">
+    <section id="odds" class="odds" aria-label="Probabilidad shiny" data-i18n-aria-label="odds.aria">
       <div class="pad-head">
-        <h2>PROBABILIDAD SHINY</h2>
+        <h2 data-i18n="odds.title">PROBABILIDAD SHINY</h2>
         <span id="oddsNote" class="hint"></span>
       </div>
       <div class="odds-cols">
         <div class="odds-col">
-          <div class="odds-title"><i class="swatch charm"></i><strong>Con amuleto iris</strong><span class="hint">1/1365 por encuentro</span></div>
-          <div class="odds-now"><span id="charmNow" class="big">—</span><span class="hint">de haberlo visto ya</span></div>
+          <div class="odds-title"><i class="swatch charm"></i><strong data-i18n="odds.with_charm">Con amuleto iris</strong><span class="hint" data-i18n="odds.charm_rate">1/1365 por encuentro</span></div>
+          <div class="odds-now"><span id="charmNow" class="big">—</span><span class="hint" data-i18n="odds.seen_already">de haberlo visto ya</span></div>
           <dl class="odds-steps">
             <dt>50 %</dt><dd id="charm50"></dd>
             <dt>90 %</dt><dd id="charm90"></dd>
           </dl>
         </div>
         <div class="odds-col">
-          <div class="odds-title"><i class="swatch plain"></i><strong>Sin amuleto</strong><span class="hint">1/4096 por encuentro</span></div>
-          <div class="odds-now"><span id="plainNow" class="big">—</span><span class="hint">de haberlo visto ya</span></div>
+          <div class="odds-title"><i class="swatch plain"></i><strong data-i18n="odds.without_charm">Sin amuleto</strong><span class="hint" data-i18n="odds.plain_rate">1/4096 por encuentro</span></div>
+          <div class="odds-now"><span id="plainNow" class="big">—</span><span class="hint" data-i18n="odds.seen_already">de haberlo visto ya</span></div>
           <dl class="odds-steps">
             <dt>50 %</dt><dd id="plain50"></dd>
             <dt>90 %</dt><dd id="plain90"></dd>
@@ -163,13 +163,13 @@
         </div>
       </div>
       <div id="oddsChart" class="odds-chart"></div>
-      <p class="hint">Cada encuentro es independiente: lo que llevas no cambia la probabilidad del siguiente. La curva es la probabilidad de haberlo visto ya al llegar a ese número.</p>
+      <p class="hint" data-i18n="odds.explain">Cada encuentro es independiente: lo que llevas no cambia la probabilidad del siguiente. La curva es la probabilidad de haberlo visto ya al llegar a ese número.</p>
     </section>
 
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>#</th><th>Hora</th><th>Resultado</th><th>Chispas</th><th>Hueco diálogos</th></tr>
+          <tr><th>#</th><th data-i18n="ui.col_time">Hora</th><th data-i18n="ui.col_result">Resultado</th><th data-i18n="ui.col_sparkles">Chispas</th><th data-i18n="ui.col_gap">Hueco diálogos</th></tr>
         </thead>
         <tbody id="rows"></tbody>
       </table>

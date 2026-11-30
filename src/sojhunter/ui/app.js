@@ -1,26 +1,31 @@
 "use strict";
 
-const PHASES = {
-  start: "Comprobando pantalla",
-  open_menu: "Abriendo menú X",
-  xmenu: "Cursor a Campamento",
-  entering: "Entrando al campamento",
-  camp: "En el campamento",
-  camp_menu_open: "Abriendo menú del campamento",
-  camp_menu: "Cursor a Salir",
-  leaving: "Saliendo del campamento",
-  encounter: "Analizando encuentro",
-  flee: "Cursor a HUIR",
-  fleeing: "Huyendo",
-  resetting: "Reiniciando el mando",
-  stopped: "Parado",
-};
-const STOP_TITLES = {
-  shiny: "¡Posible shiny! El programa está parado y no toca nada.",
-  check: "Parado para que lo revises",
-  error: "Parado por un error",
-  user: "Parado",
-};
+// ---------------------------------------------------------------- translations
+// /api/i18n gives the active language and its texts; T() fills {placeholders}.
+let STRINGS = {};
+let LANG = "es";
+function T(key, params) {
+  let text = STRINGS[key];
+  if (text === undefined) return key;
+  if (params) for (const [k, v] of Object.entries(params)) text = text.split("{" + k + "}").join(String(v));
+  return text;
+}
+const locale = () => (LANG === "en" ? "en-US" : "es-ES");
+
+async function loadI18n() {
+  try {
+    const r = await fetch("/api/i18n", { cache: "no-store" });
+    const d = await r.json();
+    STRINGS = d.strings || {};
+    LANG = d.lang || LANG;
+  } catch (e) { /* keep the Spanish text of the page */ }
+  document.documentElement.lang = LANG;
+  if (!Object.keys(STRINGS).length) return;
+  for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = T(el.dataset.i18n);
+  for (const attr of ["placeholder", "aria-label", "title", "alt"]) {
+    for (const el of document.querySelectorAll(`[data-i18n-${attr}]`)) el.setAttribute(attr, T(el.getAttribute(`data-i18n-${attr}`)));
+  }
+}
 
 const $ = (id) => document.getElementById(id);
 let state = null;
@@ -38,11 +43,11 @@ async function api(path, body) {
 }
 
 function fmtNum(n) {
-  return Number(n).toLocaleString("es-ES");
+  return Number(n).toLocaleString(locale());
 }
 
 function fmtDec(x, digits) {
-  return x === null || x === undefined ? "—" : Number(x).toFixed(digits).replace(".", ",");
+  return x === null || x === undefined ? "—" : Number(x).toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
 }
 
 // ---------------------------------------------------------------- render
@@ -53,11 +58,11 @@ function render(s) {
   renderOdds(s);
   const phase = $("phase");
   if (s.running) {
-    const cal = s.calibration ? `Calibrando ${s.calibration[0]}/${s.calibration[1]} · ` : "";
-    phase.textContent = cal + (PHASES[s.phase] || "Arrancando");
+    const cal = s.calibration ? T("ui.calibrating", { done: s.calibration[0], total: s.calibration[1] }) : "";
+    phase.textContent = cal + T(STRINGS["phase." + s.phase] ? "phase." + s.phase : "phase.starting");
     phase.classList.add("on");
   } else {
-    phase.textContent = "Parado";
+    phase.textContent = T("phase.stopped");
     phase.classList.remove("on");
   }
   $("startBtn").hidden = s.running;
@@ -75,14 +80,14 @@ function render(s) {
 
   const tag = $("screenTag");
   tag.hidden = !s.running || !s.screen;
-  tag.textContent = s.screen ? `Pantalla: ${s.screen}` : "";
+  tag.textContent = s.screen ? T("ui.screen", { screen: s.screen }) : "";
 
   const msg = $("videoMsg");
   if (!s.capture_ok) {
     msg.hidden = false;
     $("videoText").textContent = s.capture_error
-      ? "La capturadora está ocupada o desconectada. Cierra OBS u otros programas que la usen."
-      : "Abriendo la capturadora…";
+      ? T("ui.cap_busy")
+      : T("ui.cap_opening");
     $("retryCap").hidden = !s.capture_error;
   } else {
     msg.hidden = true;
@@ -94,9 +99,9 @@ function render(s) {
   if (b && !s.running) {
     banner.hidden = false;
     banner.className = "banner " + (b.kind === "shiny" || b.kind === "check" ? "" : b.kind);
-    $("bannerTitle").textContent = `${STOP_TITLES[b.kind] || "Parado"} · ${b.time}`;
+    $("bannerTitle").textContent = `${T(STRINGS["stop_title." + b.kind] ? "stop_title." + b.kind : "stop_title.user")} · ${b.time}`;
     $("bannerText").textContent = b.reason;
-    $("bannerClip").textContent = b.clip ? `Vídeo guardado: ${b.clip}` : "";
+    $("bannerClip").textContent = b.clip ? T("ui.clip_saved", { path: b.clip }) : "";
   } else {
     banner.hidden = true;
   }
@@ -108,7 +113,7 @@ function render(s) {
     const td = document.createElement("td");
     td.colSpan = 5;
     td.className = "empty";
-    td.textContent = "Aún no hay encuentros.";
+    td.textContent = T("ui.no_encounters");
     tr.append(td);
     rows.append(tr);
   }
@@ -117,7 +122,7 @@ function render(s) {
     const cells = [
       fmtNum(r.n),
       r.time,
-      r.flee ? "Normal → huir" : "Raro: " + (r.reasons || []).join("; "),
+      r.flee ? T("ui.result_normal") : T("ui.result_odd", { reasons: (r.reasons || []).join("; ") }),
       fmtDec(r.sparkle, 1),
       r.gap === null ? "—" : fmtDec(r.gap, 2) + " s",
     ];
@@ -132,14 +137,14 @@ function render(s) {
 
   const padOff = s.running || padBusy;
   document.querySelectorAll("#pad .pk").forEach((b) => { b.disabled = padOff; });
-  $("padNote").textContent = s.running ? "Para la caza para usarlo" : "Solo con la caza parada";
+  $("padNote").textContent = T(s.running ? "ui.pad_stop_first" : "ui.pad_only_stopped");
 
   if (!formLoaded) fillForm(s.settings);
   for (const id of ["port", "capture"]) $(id).disabled = s.running;
   $("lanNote").hidden = !s.settings.lan;
   $("lanNote").textContent = s.lan_url
-    ? `Desde el móvil: ${s.lan_url}`
-    : "Se aplica al cerrar y volver a abrir la app.";
+    ? T("ui.lan_url", { url: s.lan_url })
+    : T("ui.lan_note");
 }
 
 function fillForm(cfg) {
@@ -150,7 +155,7 @@ function fillForm(cfg) {
   $("discord_every").value = cfg.discord_every || "";
   for (const k of ["beep", "save_clip", "switch_capture", "lan"]) $(k).checked = !!cfg[k];
   $("discord_webhook").placeholder = cfg.discord_set
-    ? `Configurado (${cfg.discord_hint}). Pega otro para cambiarlo.`
+    ? T("ui.webhook_set", { hint: cfg.discord_hint })
     : "https://discord.com/api/webhooks/…";
 }
 
@@ -181,8 +186,8 @@ async function loadOptions() {
 // Design option 2 ("panel con curva"). Full odds 1/4096; the Shiny Charm adds two
 // rerolls, 3/4096. Each encounter is independent: P(seen by n) = 1 - (1 - p)^n.
 const ODDS = [
-  { key: "charm", name: "Con amuleto", p: 3 / 4096, colour: "var(--charm)" },
-  { key: "plain", name: "Sin amuleto", p: 1 / 4096, colour: "var(--plain)" },
+  { key: "charm", name: () => T("odds.charm_short"), p: 3 / 4096, colour: "var(--charm)" },
+  { key: "plain", name: () => T("odds.plain_short"), p: 1 / 4096, colour: "var(--plain)" },
 ];
 const DEFAULT_PACE = 27.5;   // seconds per encounter measured on this setup
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -190,26 +195,28 @@ let oddsKey = "";
 
 const cumOdds = (p, n) => 1 - Math.pow(1 - p, n);
 const needFor = (p, q) => Math.ceil(Math.log(1 - q) / Math.log(1 - p));
-const fmtPct = (x) => (x * 100).toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " %";
+const fmtPct = (x) => T("odds.pct", {
+  value: (x * 100).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+});
 
 function fmtLeft(target, n, pace) {
-  if (n >= target) return "ya lo has pasado";
+  if (n >= target) return T("odds.left_past");
   const h = (target - n) * pace / 3600;
-  if (h < 1) return `faltan ~${Math.max(1, Math.round(h * 60))} min`;
-  if (h < 48) return `faltan ~${fmtNum(Math.round(h))} h`;
-  return `faltan ~${fmtNum(Math.round(h / 24))} días`;
+  if (h < 1) return T("odds.left_min", { n: Math.max(1, Math.round(h * 60)) });
+  if (h < 48) return T("odds.left_hours", { n: fmtNum(Math.round(h)) });
+  return T("odds.left_days", { n: fmtNum(Math.round(h / 24)) });
 }
 
 function renderOdds(s) {
   const n = s.encounters || 0;
   const measured = parseFloat(String(s.rate).replace(",", "."));
   const pace = measured > 0 ? measured : DEFAULT_PACE;
-  $("oddsNote").textContent = `${fmtNum(n)} encuentros · ritmo ${measured > 0 ? "" : "estimado "}${fmtDec(pace, 1)} s`;
+  $("oddsNote").textContent = T(measured > 0 ? "odds.note" : "odds.note_estimated", { n: fmtNum(n), pace: fmtDec(pace, 1) });
   for (const o of ODDS) {
     $(o.key + "Now").textContent = fmtPct(cumOdds(o.p, n));
     for (const q of [0.5, 0.9]) {
       const k = needFor(o.p, q);
-      $(o.key + q * 100).textContent = `a los ${fmtNum(k)} encuentros · ${fmtLeft(k, n, pace)}`;
+      $(o.key + q * 100).textContent = T("odds.at", { k: fmtNum(k), left: fmtLeft(k, n, pace) });
     }
   }
   const width = $("oddsChart").clientWidth;
@@ -235,7 +242,7 @@ function drawOdds(n, width) {
   const X = (k) => L + (R - L) * k / maxN;
   const Y = (q) => B - (B - T) * q;
   const svg = svgEl("svg", { width, height: H, viewBox: `0 0 ${width} ${H}`, role: "img",
-    "aria-label": "Probabilidad acumulada de ver el shiny según los encuentros, con y sin amuleto iris" });
+    "aria-label": T("odds.chart_aria") });
 
   // Recessive grid: baseline, 50 % and 90 % guides, top.
   for (const [q, label, dash] of [[0, "0 %", ""], [0.5, "50 %", "3 4"], [0.9, "90 %", "3 4"], [1, "100 %", ""]]) {
@@ -245,7 +252,7 @@ function drawOdds(n, width) {
   }
   for (let k = 0; k <= maxN; k += step) {
     const t = svgEl("text", { x: X(k), y: H - 10, "text-anchor": k === 0 ? "start" : k === maxN ? "end" : "middle" }, svg);
-    t.textContent = k === maxN ? `${fmtNum(k)} encuentros` : fmtNum(k);
+    t.textContent = k === maxN ? T("odds.encounters", { n: fmtNum(k) }) : fmtNum(k);
   }
 
   // Curves (the plain one first so the charm one sits on top), then the "now" marker.
@@ -259,12 +266,12 @@ function drawOdds(n, width) {
       "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
   }
   svgEl("line", { x1: X(n), x2: X(n), y1: T, y2: B, stroke: "var(--text)", "stroke-width": 1, opacity: 0.55 }, svg);
-  svgEl("text", { x: X(n) + 6, y: B - 6, style: "fill: var(--text)" }, svg).textContent = `Ahora: ${fmtNum(n)}`;
+  svgEl("text", { x: X(n) + 6, y: B - 6, style: "fill: var(--text)" }, svg).textContent = T("odds.now", { n: fmtNum(n) });
 
   // Direct labels where the curves are well apart, just under each curve.
   for (const [o, at] of [[ODDS[0], 0.18], [ODDS[1], 0.52]]) {
     const k = maxN * at;
-    svgEl("text", { class: "series-label", x: X(k) + 10, y: Y(cumOdds(o.p, k)) + 16 }, svg).textContent = o.name;
+    svgEl("text", { class: "series-label", x: X(k) + 10, y: Y(cumOdds(o.p, k)) + 16 }, svg).textContent = o.name();
   }
   // 50 % / 90 % crossings, ringed with the panel colour so they read over the lines.
   for (const o of ODDS) {
@@ -298,7 +305,7 @@ function drawOdds(n, width) {
     cross.setAttribute("visibility", "visible");
     tip.replaceChildren();
     const head = document.createElement("div");
-    head.textContent = `${fmtNum(k)} encuentros`;
+    head.textContent = T("odds.encounters", { n: fmtNum(k) });
     tip.append(head);
     ODDS.forEach((o, i) => {
       const q = cumOdds(o.p, k);
@@ -308,7 +315,7 @@ function drawOdds(n, width) {
       const row = document.createElement("div");
       const sw = document.createElement("i");
       sw.style.background = o.colour;
-      row.append(sw, `${o.name}: ${fmtPct(q)}`);
+      row.append(sw, `${o.name()}: ${fmtPct(q)}`);
       tip.append(row);
     });
     tip.hidden = false;
@@ -346,15 +353,15 @@ $("startBtn").addEventListener("click", async () => {
   busy = true;
   $("startBtn").disabled = true;
   $("controlMsg").className = "hint";
-  $("controlMsg").textContent = "Conectando con el mando…";
+  $("controlMsg").textContent = T("ui.connecting");
   const r = await api("/api/start");
   busy = false;
   if (!r.ok) {
     $("controlMsg").className = "hint error";
-    $("controlMsg").textContent = r.message || "No se pudo iniciar.";
+    $("controlMsg").textContent = r.message || T("ui.start_failed");
   } else {
     $("controlMsg").className = "hint";
-    $("controlMsg").textContent = "Parar nunca pulsa nada más en la Switch.";
+    $("controlMsg").textContent = T("ui.stop_hint");
   }
   poll();
 });
@@ -365,14 +372,14 @@ $("stopBtn").addEventListener("click", async () => {
 });
 
 $("retryCap").addEventListener("click", async () => {
-  $("videoText").textContent = "Abriendo la capturadora…";
+  $("videoText").textContent = T("ui.cap_opening");
   await api("/api/retry-capture");
   poll();
 });
 
 $("checkPad").addEventListener("click", async () => {
   $("checkPad").disabled = true;
-  $("padText").textContent = "Comprobando…";
+  $("padText").textContent = T("ui.checking");
   await api("/api/check-pad");
   setTimeout(poll, 300);
 });
@@ -384,16 +391,16 @@ document.querySelectorAll("#pad .pk").forEach((btn) => {
     const key = btn.dataset.key;
     const last = state && state.last_stop;
     if (key === "FLEE" && last && last.kind === "shiny" &&
-        !confirm("El programa paró por un posible SHINY. ¿Seguro que quieres huir del combate?")) return;
+        !confirm(T("ui.confirm_flee"))) return;
     padBusy = true;
     document.querySelectorAll("#pad .pk").forEach((b) => { b.disabled = true; });
     const m = $("padMsg");
     m.className = "hint";
-    m.textContent = key === "FLEE" ? "Llevando el cursor a HUIR…" : "Enviando…";
+    m.textContent = T(key === "FLEE" ? "ui.to_run" : "ui.sending");
     const r = await api("/api/press", { key });
     padBusy = false;
     m.className = "hint " + (r.ok ? "good" : "error");
-    m.textContent = r.message || (r.ok ? "Enviado." : "No se pudo enviar.");
+    m.textContent = r.message || T(r.ok ? "ui.sent" : "ui.send_failed");
     if (r.ok) {
       btn.classList.add("sent");
       setTimeout(() => btn.classList.remove("sent"), 400);
@@ -405,17 +412,17 @@ document.querySelectorAll("#pad .pk").forEach((btn) => {
 $("testDiscord").addEventListener("click", async () => {
   const m = $("discordMsg");
   m.className = "hint";
-  m.textContent = "Enviando…";
+  m.textContent = T("ui.sending");
   const r = await api("/api/test-discord");
   m.className = "hint " + (r.ok ? "good" : "error");
-  m.textContent = r.ok ? "Enviado. Míralo en Discord." : `Falló: ${r.message || "sin respuesta"}`;
+  m.textContent = r.ok ? T("ui.discord_ok") : T("ui.discord_fail", { message: r.message || T("ui.no_answer") });
 });
 
 async function saveSetting(name, value) {
   const r = await api("/api/settings", { [name]: value });
   if (!r.ok && name === "discord_webhook") {
     $("discordMsg").className = "hint error";
-    $("discordMsg").textContent = r.message || "No se pudo guardar.";
+    $("discordMsg").textContent = r.message || T("ui.save_failed");
   }
   return r;
 }
@@ -438,7 +445,7 @@ $("discord_webhook").addEventListener("change", async (e) => {
     e.target.value = "";
     formLoaded = false;
     $("discordMsg").className = "hint good";
-    $("discordMsg").textContent = "Webhook guardado.";
+    $("discordMsg").textContent = T("ui.webhook_saved");
   }
 });
 
@@ -448,12 +455,12 @@ async function poll() {
     const r = await fetch("/api/state", { cache: "no-store" });
     render(await r.json());
   } catch (e) {
-    $("phase").textContent = "Sin conexión con la app";
+    $("phase").textContent = T("ui.offline");
   }
 }
 
 // Closing the window lets the app finish (it stops a running hunt safely).
 window.addEventListener("pagehide", () => navigator.sendBeacon("/api/bye"));
 
-poll().then(loadOptions);
+loadI18n().then(poll).then(loadOptions);
 setInterval(poll, 1000);

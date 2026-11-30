@@ -14,7 +14,8 @@ import sys
 import threading
 import time
 
-from .. import APP_NAME, __version__
+from .. import APP_NAME, __version__, i18n
+from .. import settings as cfg
 from ..paths import HOME, LOGS
 from ..winutil import above_normal_priority
 from .server import make_server
@@ -40,6 +41,7 @@ def main():
     log.info("%s %s, data in %s", APP_NAME, __version__, HOME)
     if not above_normal_priority():
         log.warning("could not raise the process priority")
+    i18n.set_language(cfg.load()["language"])
     port = args.port
     url = f"http://127.0.0.1:{port}/"
 

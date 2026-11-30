@@ -18,6 +18,7 @@ import statistics
 import unicodedata
 from dataclasses import asdict, dataclass, field
 
+from ..i18n import t
 from ..paths import DATA
 from .encounter import CORE, TOLERANCE
 
@@ -72,8 +73,8 @@ def all_profiles() -> list[Profile]:
     return out
 
 
-def create(name: str, target: str = "") -> Profile:
-    name = name.strip() or "Mi caza"
+def create(name: str = "", target: str = "") -> Profile:
+    name = name.strip() or t("profile.default_name")
     base = slugify(name)
     pid, n = base, 2
     while (DIR / f"{pid}.json").exists():
@@ -93,7 +94,7 @@ def current(profile_id: str | None) -> Profile:
     existing = all_profiles()
     if existing:
         return existing[0]
-    prof = create("Mi caza")
+    prof = create()
     if LEGACY_STATS.exists():
         try:
             legacy = json.loads(LEGACY_STATS.read_text(encoding="utf-8"))
@@ -126,8 +127,7 @@ class Calibration:
             med = statistics.median(s[k] for s in self.samples)
             for s in self.samples:
                 if abs(s[k] - med) > TOLERANCE:
-                    return (f"calibration not steady: {k} {s[k]:.2f}s vs {med:.2f}s in the others. "
-                            "Check that nothing else changed (lead Pokémon, weather, game language).")
+                    return t("profile.calibration_unsteady", timing=k, value=f"{s[k]:.2f}", median=f"{med:.2f}")
         return None
 
     def baseline(self) -> dict[str, float]:

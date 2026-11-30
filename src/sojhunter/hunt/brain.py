@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .. import i18n
 from ..vision.detectors import XMENU_SLOT_COUNT, State
 
 
@@ -48,7 +49,8 @@ class Counted:
 @dataclass
 class Stop:
     kind: str      # "shiny" | "check" | "error"
-    reason: str
+    reason: str    # shown to the user, in the active language
+    key: str = ""  # i18n key of the reason: compare this, never the translated text
 
 
 # How long a screen must hold before we act on it. Measured on the 2026-11-29 21:42 recording (60 fps):
@@ -57,8 +59,7 @@ DEBOUNCE = {"camp": 0.3, "overworld": 0.25,
             "battle_menu": 0.1}   # huge margins (cursor 0-1 vs pills 253); the cursor is still checked before A
 DEBOUNCE_DEFAULT = 0.2
 SETTLE = 0.15                       # ignore frames right after a press (capture latency)
-CONTROLLER_HELP = ("La Switch no reacciona al mando, ni tras reiniciarlo desde el PC. ¿Está encendida? "
-                   "Desenchufa el ESP32 del PC, vuelve a enchufarlo y dale a iniciar otra vez.")
+CONTROLLER_HELP = "stop.controller_help"     # key of the "console ignores the controller" stop
 DEFAULT_CAMP_SLOT = 9                # where the game puts Camp in the X menu
 
 
@@ -106,14 +107,15 @@ class Brain:
         self.tries = 0
         self.moves = 0
 
-    def _stop(self, kind: str, reason: str):
+    def _stop(self, kind: str, key: str, **kw):
         self.phase = "stopped"
-        return [Stop(kind, reason)]
+        return [Stop(kind, i18n.t(key, **kw), key)]
 
     def _recover(self, why: str):
+        """`why` is an i18n key."""
         self.recoveries += 1
         if self.recoveries > 6:
-            return self._stop("error", f"No consigo volver al mapa ({why}).")
+            return self._stop("error", "stop.cannot_return_map", why=i18n.t(why))
         self._goto("start")
         return [Press("B")]
 
@@ -126,7 +128,7 @@ class Brain:
     def _start(self, s, e):
         if s is None or s in ("black", "white", "other"):
             if e > 20:
-                return self._stop("error", "No reconozco la pantalla desde hace 20 s.")
+                return self._stop("error", "stop.screen_unknown")
             return
         if s == "overworld":
             self._goto("open_menu")
@@ -141,10 +143,9 @@ class Brain:
             self._goto("camp_menu")
             return self._camp_menu(s, 0.0)
         if s == "options":
-            return self._recover("menu de opciones abierto")
+            return self._recover("stop.why_options")
         if s.startswith("battle"):
-            return self._stop("check", "Hay un combate en pantalla que no he visto empezar, "
-                                       "así que no sé si es shiny. No toco nada: míralo tú.")
+            return self._stop("check", "stop.battle_unseen")
 
     def _open_menu(self, s, e):
         if s and s.startswith("xmenu:"):
@@ -173,11 +174,11 @@ class Brain:
             return [Press("A")]
         if slot == "unknown":
             if e > 3:
-                return self._recover("cursor del menú X no reconocido")
+                return self._recover("stop.why_xcursor")
             return
         self.moves += 1
         if self.moves > 12:
-            return self._stop("error", "No consigo llevar el cursor a Campamento.")
+            return self._stop("error", "stop.camp_cursor")
         r, c = divmod(int(slot), 5)
         tr, tc = divmod(self.camp_slot, 5)
         if r != tr:
@@ -235,7 +236,7 @@ class Brain:
         if s in ("camp_menu:toys", "camp_menu:cooking"):
             self.moves += 1
             if self.moves > 6:
-                return self._stop("error", "No consigo llevar el cursor a Salir.")
+                return self._stop("error", "stop.leave_cursor")
             if s == "camp_menu:toys" and self.moves == 1:
                 # The menu always opens on Juguetes and Salir is two to the right: send both at
                 # once and check the cursor once (A is still only pressed on a verified Salir).
@@ -257,14 +258,13 @@ class Brain:
         if s == "overworld" and e > 8:
             self.no_encounter += 1
             if self.no_encounter > 3:
-                return self._stop("error", "He salido del campamento 4 veces y el Pokémon no aparece.")
+                return self._stop("error", "stop.no_pokemon")
             self._goto("open_menu")
             return [Press("X")]
         if s and s.startswith("battle"):
-            return self._stop("check", "Ha empezado un combate sin el destello blanco que esperaba, "
-                                       "así que no lo he analizado. No toco nada: míralo tú.")
+            return self._stop("check", "stop.battle_no_flash")
         if e > 25:
-            return self._stop("error", "Tras salir del campamento no ha pasado nada reconocible en 25 s.")
+            return self._stop("error", "stop.nothing_after_leave")
 
     def _encounter(self, s, e):
         return
@@ -290,15 +290,14 @@ class Brain:
             return []
         shiny_like = result.verdict.shiny or result.max_sparkle >= 1.0
         kind = "shiny" if shiny_like else "check"
-        head = "¡Posible SHINY!" if shiny_like else "Encuentro distinto de lo normal."
-        hint = (" Si has cambiado el Pokémon de cabeza o el idioma del juego, recalibra el perfil."
-                if getattr(result, "recalibrate", False) else "")
-        return self._stop(kind, f"{head} No toco nada. Motivo: {'; '.join(result.reasons)}.{hint}")
+        head = i18n.t("stop.head_shiny") if shiny_like else i18n.t("stop.head_odd")
+        hint = " " + i18n.t("stop.hint_recalibrate") if getattr(result, "recalibrate", False) else ""
+        return self._stop(kind, "stop.encounter", head=head, reasons="; ".join(result.reasons), hint=hint)
 
     def _flee(self, s, e):
         if s is None:
             if e > 10:
-                return self._stop("check", "Esperaba el menú de combate y no aparece. No toco nada.")
+                return self._stop("check", "stop.menu_missing")
             return
         if s == "battle_menu:run":
             self._goto("fleeing")
@@ -306,13 +305,13 @@ class Brain:
         if s.startswith("battle_menu:"):
             self.moves += 1
             if self.moves > 6:
-                return self._stop("error", "No consigo llevar el cursor a HUIR.")
+                return self._stop("error", "stop.run_cursor")
             # From LUCHAR, UP wraps round to HUIR (what PA does); if it didn't, walk down instead.
             if s == "battle_menu:fight" and self.moves == 1:
                 return [Press("UP")]
             return [Press("DOWN")]
         if e > 10:
-            return self._stop("check", f"Esperaba el menú de combate y veo '{s}'. No toco nada.")
+            return self._stop("check", "stop.menu_other", screen=s)
 
     def _fleeing(self, s, e):
         if s == "overworld":
@@ -323,11 +322,11 @@ class Brain:
         if s and s.startswith("battle_menu:") and e > 1.5:
             self.flee_attempts += 1
             if self.flee_attempts >= 3:
-                return self._stop("check", "No consigo huir del combate.")
+                return self._stop("check", "stop.cannot_flee")
             self._goto("flee")
             return self._flee(s, 0.0)
         if e > 20:
-            return self._stop("error", "Tras huir no vuelvo al mapa.")
+            return self._stop("error", "stop.no_map_after_flee")
 
     def _stopped(self, s, e):
         return

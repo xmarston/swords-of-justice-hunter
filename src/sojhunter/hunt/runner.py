@@ -25,6 +25,7 @@ import cv2
 import numpy as np
 
 from ..device import controller as c
+from .. import i18n
 from ..paths import CLIPS, LOGS
 from ..vision.capture import Capture
 from ..vision.detectors import classify
@@ -113,7 +114,7 @@ class Hunter:
         except BaseException:
             pad.close()
             raise
-        stop_kind, stop_reason = "user", "Parado por el usuario."
+        stop_kind, stop_reason = "user", i18n.t("stop.by_user")
         q = cap.subscribe()
         log.info("hunt started: %s, profile %s (%s), camp slot %d", pad.info, self.profile.id,
                  "calibrated" if self.calibration is None else "calibrating", self.camp_slot)
@@ -123,15 +124,15 @@ class Hunter:
             enc: Encounter | None = None
             while not stop.is_set():
                 if not cap.alive:
-                    stop_kind, stop_reason = "error", "La capturadora se ha cerrado (¿la ha cogido OBS u otro programa?)."
+                    stop_kind, stop_reason = "error", i18n.t("stop.capture_closed")
                     break
                 if pad.dev.fatal:
-                    stop_kind, stop_reason = "error", f"Error del ESP32: {pad.dev.fatal}"
+                    stop_kind, stop_reason = "error", i18n.t("stop.esp32_error", error=pad.dev.fatal)
                     break
                 try:
                     items = [q.get(timeout=1.0)]
                 except queue.Empty:
-                    stop_kind, stop_reason = "error", "La capturadora no manda imágenes desde hace 1 s."
+                    stop_kind, stop_reason = "error", i18n.t("stop.no_frames")
                     break
                 while True:
                     try:
@@ -181,7 +182,7 @@ class Hunter:
                         self.profile.encounters += 1
                         self.profile.save()
                         if self.max_encounters and self.session >= self.max_encounters:
-                            stop_kind, stop_reason = "user", f"Hecho: {self.session} encuentros."
+                            stop_kind, stop_reason = "user", i18n.t("stop.done", n=self.session)
                             stop.set()
                             break
                     elif isinstance(act, b.Press):
@@ -189,7 +190,7 @@ class Hunter:
                         t_done = time.monotonic()
                         self.brain.after_press(t_done)
                         _drain_older(q, t_done)
-                    elif isinstance(act, b.Stop) and act.reason == b.CONTROLLER_HELP and resets_left:
+                    elif isinstance(act, b.Stop) and act.key == b.CONTROLLER_HELP and resets_left:
                         # The console ignores our presses on a calm, non-battle screen. Restart the
                         # ESP32 from the PC (same as replugging it; sends no input) and start over
                         # from whatever is on screen. The first press after it gets swallowed, and
@@ -203,7 +204,7 @@ class Hunter:
                             pad = c.Controller(self.port).connect()
                         except Exception as e:  # noqa: BLE001
                             log.warning("controller restart failed: %s", e)
-                            stop_kind, stop_reason = "error", b.CONTROLLER_HELP
+                            stop_kind, stop_reason = "error", act.reason
                             stop.set()
                             break
                         log.info("controller restarted: %s", pad.info)

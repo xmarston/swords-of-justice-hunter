@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
+from sojhunter import i18n  # noqa: E402
 from sojhunter.hunt import brain as b  # noqa: E402
 from sojhunter.vision.detectors import State  # noqa: E402
 
@@ -17,6 +18,8 @@ CAMP_ITEMS = ("toys", "cooking", "leave")
 CAMP, OPTIONS = 9, 8          # the game's default X menu layout
 BATTLE_ITEMS = ("fight", "pokemon", "bag", "run")
 FPS = 60
+
+i18n.set_language("es")      # the tests read reasons in Spanish
 
 
 @dataclass

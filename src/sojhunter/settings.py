@@ -19,6 +19,7 @@ DEFAULTS = {
     "switch_capture": True,     # on a shiny/odd stop, hold Capture so the Switch saves its last 30 s
     "lan": False,               # also serve the UI to phones on the same network
     "discord_webhook": "",
+    "language": "",             # "" = the system language, else "es" or "en"
     "discord_every": 0,         # also post a progress message every N encounters (0 = never)
 }
 

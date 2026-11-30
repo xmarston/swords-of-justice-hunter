@@ -12,6 +12,7 @@ import urllib.request
 import uuid
 
 from . import APP_NAME, __version__
+from .i18n import t
 from .paths import ffmpeg
 from .winutil import NO_WINDOW
 
@@ -75,7 +76,7 @@ def send(webhook: str, title: str, text: str = "", kind: str = "info", image: by
     """Post an embed. kind picks the colour; image (JPEG) is attached and shown in the embed.
     video (an .mp4 path) follows in a second message, so a slow upload never delays the alert."""
     if not webhook or not webhook.startswith("https://discord.com/api/webhooks/"):
-        return (False, "sin webhook") if wait else None
+        return (False, t("discord.no_webhook")) if wait else None
     embed = {"title": title, "description": text[:4000], "color": COLOURS.get(kind, 0x8CC4F5)}
     if image:
         embed["image"] = {"url": "attachment://pantalla.jpg"}
@@ -94,7 +95,7 @@ def send(webhook: str, title: str, text: str = "", kind: str = "info", image: by
                     log.warning("discord video: clip missing or too big after shrinking")
                 else:
                     vok, vinfo = _post(webhook, {"username": APP_NAME,
-                                                 "content": "Vídeo de los últimos 20 s:"},
+                                                 "content": t("discord.video")},
                                        file=(clip.name, "video/mp4", clip.read_bytes()), timeout=120)
                     (log.info if vok else log.warning)("discord video %s (%d KB): %s", clip.name,
                                                        os.path.getsize(clip) // 1024, vinfo)

@@ -8,8 +8,9 @@ import time
 import serial.tools.list_ports
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from .. import APP_NAME, notify
+from .. import APP_NAME, i18n, notify
 from .. import settings as cfg
+from ..i18n import t
 from ..paths import UI
 from ..vision.capture import list_capture_devices
 from .state import App
@@ -35,6 +36,10 @@ def make_server(app: App) -> Flask:
     def api_state():
         app.last_seen = time.monotonic()
         return jsonify(app.state())
+
+    @web.get("/api/i18n")
+    def api_i18n():
+        return jsonify({"lang": i18n.language(), "languages": i18n.LANGUAGES, "strings": i18n.strings()})
 
     @web.post("/api/bye")
     def api_bye():
@@ -75,7 +80,7 @@ def make_server(app: App) -> Flask:
             except (TypeError, ValueError):
                 slot = -1
             if not 0 <= slot <= 9:
-                return jsonify({"ok": False, "message": "La posición de Campamento va de 0 a 9."}), 400
+                return jsonify({"ok": False, "message": t("settings.camp_range")}), 400
             new["camp_slot"] = slot
         for k in ("max_encounters", "discord_every"):
             if k in body:
@@ -87,10 +92,16 @@ def make_server(app: App) -> Flask:
         if "discord_webhook" in body:
             wh = str(body["discord_webhook"]).strip()
             if wh and not wh.startswith("https://discord.com/api/webhooks/"):
-                return jsonify({"ok": False, "message": "Eso no parece un webhook de Discord."}), 400
+                return jsonify({"ok": False, "message": t("settings.bad_webhook")}), 400
             new["discord_webhook"] = wh
+        if "language" in body:
+            lang = body["language"]
+            if lang not in ("", *i18n.LANGUAGES):
+                return jsonify({"ok": False, "message": t("settings.bad_language")}), 400
+            new["language"] = lang
         capture_changed = new["capture"] != app.settings["capture"]
         app.settings = cfg.save(new)
+        i18n.set_language(app.settings["language"])
         if app.hunter:
             app.hunter.save_clip = app.settings["save_clip"]
             app.hunter.switch_capture = app.settings["switch_capture"]
@@ -132,8 +143,8 @@ def make_server(app: App) -> Flask:
 
     @web.post("/api/test-discord")
     def api_test_discord():
-        ok, info = notify.send(app.settings["discord_webhook"], f"Prueba de {APP_NAME}",
-                               "Si ves esto, los avisos funcionan.", wait=True)
+        ok, info = notify.send(app.settings["discord_webhook"], t("discord.test_title", app=APP_NAME),
+                               t("discord.test_text"), wait=True)
         return jsonify({"ok": ok, "message": info}), (200 if ok else 502)
 
     @web.post("/api/retry-capture")
