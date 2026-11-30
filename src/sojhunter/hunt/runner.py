@@ -24,8 +24,8 @@ import time
 import cv2
 import numpy as np
 
-from ..device import controller as c
 from .. import i18n
+from ..device import controller as c
 from ..paths import CLIPS, LOGS
 from ..vision.capture import Capture
 from ..vision.detectors import classify

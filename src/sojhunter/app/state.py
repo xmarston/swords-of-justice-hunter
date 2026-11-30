@@ -106,7 +106,8 @@ class App:
         self.lock = threading.Lock()
         self.last_seen = time.monotonic()   # last /api/state poll from a window
         self.bye_at: float | None = None    # a window said it was closing
-        self.pad = {"level": "checking", "key": "pad.checking", "kw": {}, "text": t("pad.checking"), "port": None, "time": None}
+        self.pad = {"level": "checking", "key": "pad.checking", "kw": {}, "text": t("pad.checking"),
+                    "port": None, "time": None}
         self.pad_lock = threading.Lock()    # a probe, the manual pad and the hunt never share the port
         self.manual: c.Controller | None = None    # manual pad connection, closed when idle
         self.manual_used = 0.0
@@ -373,7 +374,8 @@ class App:
             small = None
             if snap:
                 img = cv2.imdecode(np.frombuffer(snap, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
-                ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85]) if img is not None else (False, None)
+                ok, buf = (cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85]) if img is not None
+                           else (False, None))
                 small = buf.tobytes() if ok else None
             k = data["kind"]
             if k == "shiny":
@@ -398,7 +400,7 @@ class App:
         t = self.session_times
         if len(t) < 2:
             return "—"
-        cycle = statistics.median(b - a for a, b in zip(t, t[1:]))
+        cycle = statistics.median(b - a for a, b in zip(t, t[1:], strict=False))
         text = f"{cycle:.1f}"
         return (text.replace(".", ",") if language() == "es" else text) + " s"
 

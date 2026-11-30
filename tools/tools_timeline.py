@@ -5,9 +5,9 @@ Run the screen-state classifier over a recording and print a compact timeline.
 """
 
 import argparse
-import sys
 import pathlib
 import subprocess
+import sys
 
 import cv2
 import numpy as np

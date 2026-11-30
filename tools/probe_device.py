@@ -2,17 +2,18 @@
 Read-only check of the ESP32 controller: identify it and poll its status.
 Sends no button presses and does not change the controller mode or pairing.
 
-    python probe_device.py [--port COM5] [--seconds 10]
+    python probe_device.py [--port COMx] [--seconds 10]     (default: the port in the settings)
 """
 
 import argparse
+import logging
 import pathlib
 import sys
-import logging
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
 
+from sojhunter import settings
 from sojhunter.device.pabotbase import CONTROLLER_NAMES, PABotBase
 
 
@@ -25,10 +26,12 @@ def decode_status(st: int) -> str:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", default="COM5")
+    ap.add_argument("--port", default=settings.load()["port"] or None)
     ap.add_argument("--seconds", type=float, default=10)
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
+    if not args.port:
+        ap.error("no controller port in the settings: pass --port COMx")
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
