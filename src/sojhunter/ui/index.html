@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="app-version" content="__VERSION__">
 <title>Swords of Justice Hunter</title>
 <link rel="icon" href="/ui/icon.png?v=__VERSION__" type="image/png">
 <link rel="icon" href="/favicon.ico?v=__VERSION__" sizes="any">
@@ -164,13 +165,23 @@
   </div>
 
   <main class="main">
-    <!-- New version notice: design option 2 (a strip above everything, hidden while hunting). -->
+    <!-- New version notice: design option 2 (a strip above everything, hidden while hunting).
+         Installing from it: "Actualizar sola", option 1 (a button in the strip, with the
+         progress in the same strip). -->
     <div id="updateBar" class="update-bar" role="status" hidden>
-      <i class="dot ok"></i>
-      <span class="grow"><strong id="updateTitle"></strong> <span id="updateText" class="muted"></span></span>
-      <a id="updateNotes" class="btn small" target="_blank" rel="noopener noreferrer" data-i18n="update.notes">Novedades</a>
-      <a id="updateGet" class="btn small ok" target="_blank" rel="noopener noreferrer" data-i18n="update.download">Descargar ↗</a>
-      <button id="updateHide" class="btn small icon" type="button" aria-label="Cerrar" data-i18n-aria-label="ui.close">✕</button>
+      <div class="update-row">
+        <i id="updateDot" class="dot ok"></i>
+        <span class="grow"><strong id="updateTitle"></strong> <span id="updateText" class="muted"></span></span>
+        <a id="updateNotes" class="btn small" target="_blank" rel="noopener noreferrer" data-i18n="update.notes">Novedades</a>
+        <button id="updateInstall" class="btn small ok" type="button" data-i18n="update.install">Actualizar y reiniciar</button>
+        <a id="updateGet" class="btn small ok" target="_blank" rel="noopener noreferrer" data-i18n="update.download">Descargar ↗</a>
+        <button id="updateCancel" class="btn small" type="button" data-i18n="update.cancel">Cancelar</button>
+        <button id="updateRetry" class="btn small" type="button" data-i18n="update.retry">Reintentar</button>
+        <a id="updateManual" class="btn small" target="_blank" rel="noopener noreferrer" data-i18n="update.manual">Descargar a mano ↗</a>
+        <button id="updateHide" class="btn small icon" type="button" aria-label="Cerrar" data-i18n-aria-label="ui.close">✕</button>
+      </div>
+      <div id="updateProgress" class="update-progress" hidden><div id="updateFill"></div></div>
+      <span id="updateBlocked" class="update-blocked" hidden></span>
     </div>
     <!-- Hunt card on top: design option 2 ("tarjeta de caza arriba"). -->
     <section class="hunt" aria-label="Caza actual" data-i18n-aria-label="hunt.current">

@@ -366,7 +366,8 @@ def test_state_keys(web):
     assert set(d) == {
         "running", "phase", "screen", "encounters", "profile", "calibration", "session",
         "rate", "last_stop", "controller_ok", "pad", "capture_ok", "capture_error",
-        "recent", "settings", "lan_url", "update", "catch", "catch_ball",
+        "recent", "settings", "lan_url", "update", "catch", "catch_ball", "version",
+        "update_job", "self_update", "update_blocked",
     }  # fmt: skip
     assert set(d["settings"]) == (set(cfg.DEFAULTS) - {"discord_webhook"}) | {
         "discord_set",

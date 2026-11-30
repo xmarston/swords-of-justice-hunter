@@ -435,7 +435,11 @@ def test_window_marks(app):
 
 def test_exit_reason():
     app = types.SimpleNamespace(
-        bye_at=None, last_seen=100.0, running=False, awaiting_review=False
+        bye_at=None,
+        last_seen=100.0,
+        running=False,
+        awaiting_review=False,
+        selfupdate=types.SimpleNamespace(restart_now=False),
     )
     assert main.exit_reason(app, 150.0) is None
     assert main.exit_reason(app, 100.0 + main.IDLE_QUIT + 1) is not None
