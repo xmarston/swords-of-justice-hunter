@@ -80,7 +80,7 @@ def self_test() -> int:
         problems.append(f"sparkle worker processes: {e!r}")
     problems.extend(
         f"missing ui/{name}"
-        for name in ("index.html", "app.js", "app.css", "icon.svg")
+        for name in ("index.html", "app.js", "app.css", "icon.png")
         if not (UI / name).exists()
     )
     for code in i18n.LANGUAGES:

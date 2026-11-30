@@ -137,4 +137,5 @@ SerialPrograms (MIT), whose ESP32 firmware this app relies on. Third-party notic
 the bundled ffmpeg, are in [NOTICE.md](NOTICE.md).
 
 Pokémon is a trademark of Nintendo, Creatures Inc. and GAME FREAK inc. This project is not
-affiliated with or endorsed by them.
+affiliated with or endorsed by them. The app icon is fan art of Cobalion, Terrakion and
+Virizion made for this project.

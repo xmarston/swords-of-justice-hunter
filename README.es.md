@@ -137,4 +137,5 @@ ports de SerialPrograms de [Pokémon Automation](https://github.com/PokemonAutom
 que va incluido, están en [NOTICE.md](NOTICE.md).
 
 Pokémon es una marca de Nintendo, Creatures Inc. y GAME FREAK inc. Este proyecto no está
-afiliado ni respaldado por ellos.
+afiliado ni respaldado por ellos. El icono de la app es fan art de Cobalion, Terrakion y
+Virizion hecho para este proyecto.
