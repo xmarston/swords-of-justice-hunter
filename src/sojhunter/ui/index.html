@@ -212,6 +212,7 @@
           <span id="bannerClip" class="clip"></span>
           <div class="row">
             <button id="bannerRecal" class="btn small warn" type="button" hidden data-i18n="hunt.recalibrate">Recalibrar</button>
+            <button id="bannerCatch" class="btn small warn" type="button" hidden aria-haspopup="dialog" data-i18n="catch.button">Capturar…</button>
             <button id="bannerResume" class="btn small" type="button" hidden data-i18n="stop.resume">No es shiny, seguir</button>
             <span class="grow"></span>
             <button id="bannerHide" class="btn small ghost" type="button" data-i18n="ui.hide">Ocultar</button>
@@ -343,6 +344,35 @@
       <button class="btn small accent" type="submit" value="ok" data-i18n="hunt.create">Crear</button>
     </div>
   </form>
+</dialog>
+
+<!-- Catching: design option 2 (big live view and a stepper; every press checked first). -->
+<dialog id="catchDialog" class="dialog catch" aria-labelledby="catchTitle">
+  <div class="catch-body">
+    <div class="catch-view">
+      <h2 id="catchTitle" data-i18n="catch.title">Capturar el Pokémon</h2>
+      <img id="catchLive" alt="Imagen en directo de la capturadora" data-i18n-alt="ui.live">
+      <p class="hint" data-i18n="catch.live_note">La imagen en directo. Todo lo que pulsa la app se ve aquí.</p>
+    </div>
+    <div class="catch-side">
+      <ol class="catch-steps">
+        <li id="catchStep1" class="catch-step"><span class="catch-mark">1</span><div><strong data-i18n="catch.step1_title">Abrir las Poké Balls</strong><span data-i18n="catch.step1_text">Pulsa X en el menú de combate.</span></div></li>
+        <li id="catchStep2" class="catch-step"><span class="catch-mark">2</span><div><strong data-i18n="catch.step2_title">Elegir la Master Ball</strong><span data-i18n="catch.step2_text">Pasa de ball en ball con ◀ ▶ mirando la imagen hasta que esté la Master Ball.</span></div></li>
+        <li id="catchStep3" class="catch-step"><span class="catch-mark">3</span><div><strong data-i18n="catch.step3_title">Lanzar</strong><span data-i18n="catch.step3_text">Con la Master Ball elegida, pulsa Lanzar: te pido confirmación antes de pulsar A.</span></div></li>
+      </ol>
+      <div class="grow"></div>
+      <button id="catchOpen" class="btn warn" type="button" data-i18n="catch.open_btn">Abrir las Poké Balls (X)</button>
+      <div id="catchPick" class="row" hidden>
+        <button id="catchLeft" class="btn small icon" type="button" aria-label="Ball anterior (◀)" data-i18n-aria-label="catch.prev">◀</button>
+        <button id="catchRight" class="btn small icon" type="button" aria-label="Ball siguiente (▶)" data-i18n-aria-label="catch.next">▶</button>
+        <button id="catchThrow" class="btn warn grow" type="button" data-i18n="catch.throw_btn">Lanzar la ball elegida (A)</button>
+      </div>
+      <p id="catchDone" class="hint good" hidden data-i18n="catch.done">Lanzada. Mira la imagen: si sale «¡Capturado!», enhorabuena.</p>
+      <p id="catchMsg" class="hint" hidden></p>
+      <button id="catchCancel" class="btn small" type="button" data-i18n="catch.cancel_btn">Cancelar (B)</button>
+      <button id="catchClose" class="btn small" type="button" data-i18n="ui.close">Cerrar</button>
+    </div>
+  </div>
 </dialog>
 
 <!-- Discord alerts: design option 2 (each real message with its switch). -->

@@ -879,6 +879,99 @@ def test_flee_gives_up_when_the_cursor_never_gets_there(pad, monkeypatch):
     assert len(pad.presses) == state.FLEE_STEPS
 
 
+# ---------------------------------------------------------------------- catching
+@pytest.fixture
+def catching(pad, monkeypatch, tmp_path):
+    """A shiny stop on screen, video on, and a scripted series of screens."""
+    monkeypatch.setattr(state, "CATCH_SETTLE", 0)
+    monkeypatch.setattr(state, "CATCH_FRAMES", tmp_path / "catch")
+    pad.cap = types.SimpleNamespace(alive=True, latest_jpeg=lambda: (1, 1.0, b"jpg"))
+    pad.on_event(
+        "stop", {"kind": "shiny", "reason": "r", "clip": None, "snapshot": None}
+    )
+    pad.screens = []
+    monkeypatch.setattr(pad, "_screen", lambda _after=0.0: pad.screens.pop(0))
+    return pad
+
+
+def test_catch_open_pick_and_throw(catching):
+    # X on the battle menu, then the ball list stays up for the next presses.
+    catching.screens = ["battle_menu:fight", "other"]
+    assert catching.catch("open") == (True, t("catch.opened"))
+    assert catching.state()["catch"] == "balls"
+    catching.screens = ["other", "other", "other", "other"]
+    assert catching.catch("right")[0]
+    assert catching.catch("left")[0]
+    catching.screens = ["other", "other"]
+    assert catching.catch("throw") == (True, t("catch.thrown"))
+    assert catching.presses == ["X", "RIGHT", "LEFT", "A"]
+    assert catching.catch_phase == "thrown"
+    assert len(list(state.CATCH_FRAMES.glob("*.jpg"))) == 4
+
+
+def test_catch_refuses_without_a_review_stop(pad):
+    pad.cap = types.SimpleNamespace(alive=True)
+    assert pad.catch("open") == (False, t("catch.no_stop"))
+    pad.on_event(
+        "stop", {"kind": "user", "reason": "r", "clip": None, "snapshot": None}
+    )
+    assert pad.catch("open") == (False, t("catch.no_stop"))
+    assert pad.presses == []
+
+
+def test_catch_refuses_while_hunting_or_blind(catching):
+    catching.cap = None
+    assert catching.catch("open") == (False, t("catch.no_capture"))
+    catching.thread = alive()
+    assert catching.catch("open") == (False, t("manual.stop_first"))
+    assert catching.presses == []
+
+
+@pytest.mark.parametrize("screen", ["other", "black", "overworld", ""])
+def test_x_only_on_the_battle_menu(catching, screen):
+    catching.screens = [screen]
+    assert catching.catch("open") == (False, t("catch.no_menu"))
+    assert catching.presses == []
+
+
+def test_a_list_that_did_not_open_is_reported(catching):
+    catching.screens = ["battle_menu:fight", "battle_menu:fight"]
+    assert catching.catch("open") == (False, t("catch.not_opened"))
+    assert catching.catch_phase is None
+    catching.screens = ["battle_menu:fight"]
+    assert catching.catch("throw") == (False, t("catch.open_first"))
+    assert catching.presses == ["X"]  # A never reaches the battle menu
+
+
+@pytest.mark.parametrize("action", ["throw", "cancel", "left", "right"])
+def test_no_ball_press_once_the_battle_menu_is_back(catching, action):
+    catching.catch_phase = "balls"
+    catching.screens = ["battle_menu:run"]
+    assert catching.catch(action) == (False, t("catch.list_closed"))
+    assert catching.catch_phase is None
+    assert catching.presses == []  # A would run away, B would move the cursor
+
+
+def test_cancel_presses_b_once(catching):
+    catching.catch_phase = "balls"
+    catching.screens = ["other", "battle_menu:fight"]
+    assert catching.catch("cancel") == (True, t("catch.cancelled"))
+    assert catching.presses == ["B"]
+    assert catching.catch_phase is None
+
+
+def test_unknown_catch_action(catching):
+    assert catching.catch("bag") == (False, t("manual.unknown_key"))
+
+
+def test_a_new_stop_forgets_the_catch(catching):
+    catching.catch_phase = "thrown"
+    catching.on_event(
+        "stop", {"kind": "check", "reason": "r", "clip": None, "snapshot": None}
+    )
+    assert catching.catch_phase is None
+
+
 def test_idle_manual_pad_is_released(pad):
     pad.manual_press("A")
     controller = pad.manual

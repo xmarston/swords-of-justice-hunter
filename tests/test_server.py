@@ -106,7 +106,14 @@ def test_start_conflict_is_a_409(client, fake_app):
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/settings", "/api/press", "/api/profiles", "/api/profiles/select"]
+    "path",
+    [
+        "/api/settings",
+        "/api/press",
+        "/api/catch",
+        "/api/profiles",
+        "/api/profiles/select",
+    ],
 )
 @pytest.mark.parametrize("body", ["[1, 2]", '"text"', "3", "null", "{broken", ""])
 def test_non_object_bodies_are_a_400(client, fake_app, path, body):
@@ -122,6 +129,13 @@ def test_the_body_is_read_without_a_json_content_type(client, fake_app):
     )
     assert r.status_code == 200
     assert fake_app.calls == [("press", "A")]
+
+
+def test_catch_passes_the_action_and_the_answer(client, fake_app):
+    r = client.post("/api/catch", json={"action": "open"}, base_url=ORIGIN)
+    assert r.status_code == 409
+    assert r.get_json() == {"ok": False, "message": "refused"}
+    assert fake_app.calls == [("catch", "open")]
 
 
 # ---------------------------------------------------------------------- clips
@@ -352,7 +366,7 @@ def test_state_keys(web):
     assert set(d) == {
         "running", "phase", "screen", "encounters", "profile", "calibration", "session",
         "rate", "last_stop", "controller_ok", "pad", "capture_ok", "capture_error",
-        "recent", "settings", "lan_url", "update",
+        "recent", "settings", "lan_url", "update", "catch",
     }  # fmt: skip
     assert set(d["settings"]) == (set(cfg.DEFAULTS) - {"discord_webhook"}) | {
         "discord_set",

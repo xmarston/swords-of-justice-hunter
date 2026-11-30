@@ -124,6 +124,7 @@ function render(s) {
 
   renderBanner(s);
   renderUpdate(s);
+  renderCatch();
   renderRows(s);
   watchNear(s);
 
@@ -212,6 +213,7 @@ function renderBanner(s) {
   $("bannerText").textContent = b.reason;
   $("bannerClip").textContent = b.clip ? T("ui.clip_saved", { path: b.clip }) : "";
   $("bannerResume").hidden = b.kind !== "check";
+  $("bannerCatch").hidden = !(b.kind === "shiny" || b.kind === "check");
   $("bannerRecal").hidden = !(b.kind === "check" && b.recalibrate);
 }
 
@@ -445,6 +447,56 @@ $("bannerHide").addEventListener("click", () => {
   bannerDismissed = state && state.last_stop ? state.last_stop.time : null;
   $("banner").hidden = true;
 });
+
+// ---------------------------------------------------------------- catching
+// Design option 2: the live view, big, and the steps. The server checks the screen before
+// every press; the throw also waits for the user's confirmation.
+let catchBusy = false;
+
+function renderCatch() {
+  if (!$("catchDialog").open) return;
+  const phase = state ? state.catch : null;
+  const done = { balls: 1, thrown: 3 }[phase] || 0;   // steps finished
+  for (const i of [1, 2, 3]) {
+    const li = $("catchStep" + i);
+    li.classList.toggle("done", i <= done);
+    li.classList.toggle("current", i === done + 1);
+    li.querySelector(".catch-mark").textContent = i <= done ? "✓" : String(i);
+  }
+  $("catchOpen").hidden = phase !== null;
+  $("catchPick").hidden = phase !== "balls";
+  $("catchDone").hidden = phase !== "thrown";
+  $("catchCancel").hidden = phase !== "balls";
+  for (const id of ["catchOpen", "catchLeft", "catchRight", "catchThrow", "catchCancel"]) {
+    $(id).disabled = catchBusy || !state || state.running;
+  }
+}
+
+async function catchStep(action) {
+  if (catchBusy) return;
+  if (action === "throw" && !confirm(T("catch.confirm_throw"))) return;
+  catchBusy = true;
+  renderCatch();
+  const r = await api("/api/catch", { action });
+  catchBusy = false;
+  say("catchMsg", r.message && r.message !== "ok" ? r.message : "", r.ok ? "" : "error");
+  await poll();
+  renderCatch();
+}
+
+$("bannerCatch").addEventListener("click", () => {
+  say("catchMsg", "");
+  $("catchLive").src = "/stream.mjpg?t=" + Date.now();
+  $("catchDialog").showModal();
+  renderCatch();
+});
+$("catchOpen").addEventListener("click", () => catchStep("open"));
+$("catchLeft").addEventListener("click", () => catchStep("left"));
+$("catchRight").addEventListener("click", () => catchStep("right"));
+$("catchThrow").addEventListener("click", () => catchStep("throw"));
+$("catchCancel").addEventListener("click", () => catchStep("cancel"));
+$("catchClose").addEventListener("click", () => $("catchDialog").close());
+$("catchDialog").addEventListener("close", () => $("catchLive").removeAttribute("src"));
 
 // ---------------------------------------------------------------- language
 document.querySelectorAll(".lang button").forEach((b) => {

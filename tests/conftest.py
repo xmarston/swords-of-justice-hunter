@@ -70,6 +70,10 @@ class FakeApp:
         self.calls.append(("press", key))
         return True, "ok"
 
+    def catch(self, action: str) -> tuple[bool, str]:
+        self.calls.append(("catch", action))
+        return False, "refused"
+
     def select_profile(self, profile_id: str) -> tuple[bool, str]:
         self.calls.append(("select", profile_id))
         return True, "ok"

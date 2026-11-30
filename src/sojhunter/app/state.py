@@ -68,6 +68,18 @@ LAN_PROBE = (
 )  # nothing is sent: it only picks the outgoing interface
 RATE_UNKNOWN = "—"  # rate text while fewer than two encounters have been timed
 ASLEEP_PROBE_EVERY = 60.0  # seconds between console checks while a shiny waits
+# Catching from the app (design option 2): X opens the Poké Balls, LEFT/RIGHT pick one,
+# A throws it, B closes the list. Each press is checked against the screen first.
+CATCH_KEYS = {
+    "open": "X",
+    "left": "LEFT",
+    "right": "RIGHT",
+    "throw": "A",
+    "cancel": "B",
+}
+CATCH_SETTLE = 0.8  # seconds for the screen to change after a catch press
+CATCH_FRAMES = DATA / "debug" / "catch"  # what each press led to, to teach it the balls
+CATCH_FRAMES_KEPT = 60
 
 log = logging.getLogger(__name__)
 
@@ -144,6 +156,7 @@ class App:
         self.summary_near = 0  # near misses in the period
         self.asleep_alerted = False  # the console-asleep alert went out for this stop
         self.asleep_probe_at = 0.0
+        self.catch_phase: str | None = None  # None (battle menu), "balls" or "thrown"
         # The checker only runs when started (see main); tests never reach GitHub.
         self.updates = UpdateChecker(lambda: self.settings["check_updates"])
 
@@ -338,24 +351,35 @@ class App:
         with self._pad_lock:
             if self.running:
                 return False, t("manual.stop_first")
-            try:
-                pad = self._manual_pad()
-            except Exception as e:  # noqa: BLE001 - any failure to connect means "the Switch does not see it"
-                self._close_manual()
-                log.warning("manual pad connect failed: %s", e)
-                return False, t("manual.not_seen")
-            note = ""
-            if self.fresh_reset:
-                self.fresh_reset = False
-                note = " " + t("manual.first_press")
-            try:
-                return self._send_manual(pad, key, note)
-            except Exception as e:
-                self._close_manual()
-                log.exception("manual press failed")
-                return False, t("manual.error", error=e)
-            finally:
-                self.manual_used = time.monotonic()
+            return self._with_manual_pad(
+                lambda pad, note: self._send_manual(pad, key, note)
+            )
+
+    def _with_manual_pad(
+        self, send: Callable[[c.Controller, str], tuple[bool, str]]
+    ) -> tuple[bool, str]:
+        """Run `send(pad, note)` on the manual pad. Call with _pad_lock held.
+
+        `note` is the warning to append when this is the first press after a reset.
+        """
+        try:
+            pad = self._manual_pad()
+        except Exception as e:  # noqa: BLE001 - any failure to connect means "the Switch does not see it"
+            self._close_manual()
+            log.warning("manual pad connect failed: %s", e)
+            return False, t("manual.not_seen")
+        note = ""
+        if self.fresh_reset:
+            self.fresh_reset = False
+            note = " " + t("manual.first_press")
+        try:
+            return send(pad, note)
+        except Exception as e:
+            self._close_manual()
+            log.exception("manual press failed")
+            return False, t("manual.error", error=e)
+        finally:
+            self.manual_used = time.monotonic()
 
     def _send_manual(self, pad: c.Controller, key: str, note: str) -> tuple[bool, str]:
         if key == "FLEE":
@@ -384,6 +408,84 @@ class App:
             _press(pad, "UP" if s == "battle_menu:fight" else "DOWN")
             time.sleep(FLEE_CURSOR_WAIT)
         return False, t("manual.flee_cursor")
+
+    # ------------------------------------------------------------------ catching
+    def catch(self, action: str) -> tuple[bool, str]:
+        """One step of catching the Pokémon of a review stop from the app.
+
+        "open" presses X on the battle menu; "left"/"right" move through the balls; "throw"
+        presses A and "cancel" presses B, both only while the ball list is open. The
+        screen is read before every press: A or B on the battle menu would pick
+        FIGHT/RUN or move the cursor, so they are refused there.
+        """
+        key = CATCH_KEYS.get(action)
+        if key is None:
+            return False, t("manual.unknown_key")
+        with (
+            self._hunt_lock,
+            self._pad_lock,
+        ):  # no start, resume or other press meanwhile
+            if self.running:
+                return False, t("manual.stop_first")
+            if not self.awaiting_review:
+                return False, t("catch.no_stop")
+            if not (self.cap and self.cap.alive):
+                return False, t("catch.no_capture")
+            refused = self._catch_refusal(action, self._screen() or "")
+            if refused:
+                return refused
+            return self._with_manual_pad(
+                lambda pad, _note: self._catch_press(pad, action, key)
+            )
+
+    def _catch_refusal(self, action: str, screen: str) -> tuple[bool, str] | None:
+        """Why `action` must not be pressed on `screen`, or None when it is safe."""
+        on_menu = screen.startswith("battle_menu:")
+        if action == "open":
+            return None if on_menu else (False, t("catch.no_menu"))
+        if self.catch_phase != "balls":
+            return False, t("catch.open_first")
+        if on_menu:  # the list closed by itself (or never opened)
+            self.catch_phase = None
+            return False, t("catch.list_closed")
+        return None
+
+    def _catch_press(
+        self, pad: c.Controller, action: str, key: str
+    ) -> tuple[bool, str]:
+        _press(pad, key)
+        log.info("catch: %s (%s)", action, key)
+        time.sleep(CATCH_SETTLE)
+        after = time.monotonic()
+        screen = self._screen(after) or ""
+        self._keep_catch_frame(action)
+        if action == "open":
+            if screen.startswith("battle_menu:"):
+                return False, t("catch.not_opened")
+            self.catch_phase = "balls"
+            return True, t("catch.opened")
+        if action == "throw":
+            self.catch_phase = "thrown"
+            return True, t("catch.thrown")
+        if action == "cancel":
+            self.catch_phase = None
+            return True, t("catch.cancelled")
+        return True, t("manual.sent", button=key)
+
+    def _keep_catch_frame(self, action: str) -> None:
+        """Save the frame a catch press led to (the ball list), to learn its look later."""
+        cap = self.cap
+        jpg = cap.latest_jpeg()[2] if cap else None
+        if not jpg:
+            return
+        try:
+            CATCH_FRAMES.mkdir(parents=True, exist_ok=True)
+            name = f"{dt.datetime.now():%Y%m%d-%H%M%S-%f}-{action}.jpg"
+            (CATCH_FRAMES / name).write_bytes(jpg)
+            for old in sorted(CATCH_FRAMES.glob("*.jpg"))[:-CATCH_FRAMES_KEPT]:
+                old.unlink(missing_ok=True)
+        except OSError:
+            log.warning("could not keep the catch frame", exc_info=True)
 
     def resume(self) -> tuple[bool, str]:
         """After a "check" stop the user judged not shiny: flee, wait for the map, hunt again."""
@@ -429,6 +531,7 @@ class App:
                 self.last_stop = None
                 self.session_times = []
                 self.summary_from, self.summary_near = None, 0
+                self.catch_phase = None
                 self.profile = profiles.current(
                     self.profile.id
                 )  # edits made while stopped
@@ -600,6 +703,7 @@ class App:
         kind = data["kind"]
         self.asleep_alerted = False
         self.asleep_probe_at = time.monotonic()
+        self.catch_phase = None
         self.last_stop = {
             "kind": kind,
             "reason": data["reason"],
@@ -669,6 +773,7 @@ class App:
             },
             "lan_url": f"http://{lan_ip()}:{self.http_port}" if s["lan"] else None,
             "update": self.updates.latest if s["check_updates"] else None,
+            "catch": self.catch_phase,
         }
 
     def frame_jpeg(self, width: int = VIEW_WIDTH) -> bytes | None:

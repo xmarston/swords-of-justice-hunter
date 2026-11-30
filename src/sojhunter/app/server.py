@@ -214,6 +214,10 @@ def _hunt_actions(web: Flask, app: App) -> None:
     def api_press() -> Reply:
         return _answer(app.manual_press(str(_json_body().get("key", ""))))
 
+    @web.post("/api/catch")
+    def api_catch() -> Reply:
+        return _answer(app.catch(str(_json_body().get("action", ""))))
+
     @web.post("/api/resume")
     def api_resume() -> Reply:
         return _answer(app.resume())

@@ -386,6 +386,26 @@ td.near-score { color: var(--warn); font-weight: 700; }
 }
 .btn.play:focus-visible, .btn.icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dialog.wide { width: min(760px, calc(100vw - 32px)); }
+.dialog.catch { width: min(1100px, calc(100vw - 32px)); border-color: var(--warn); }
+.catch-body { padding: 20px; display: flex; gap: 20px; }
+.catch-view { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.catch-view h2 { font-family: "Space Grotesk", Inter, sans-serif; font-size: 20px; }
+.catch-view img { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #05080C; border: 1px solid var(--line); object-fit: contain; }
+.catch-view .hint { margin: 0; font-size: 12px; }
+.catch-side { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; }
+.catch-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.catch-step { display: flex; gap: 10px; align-items: flex-start; color: var(--muted); }
+.catch-step div { display: flex; flex-direction: column; gap: 2px; }
+.catch-step strong { font-size: 14px; }
+.catch-step span:not(.catch-mark) { font-size: 12px; line-height: 1.45; color: var(--muted); }
+.catch-mark { width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; background: var(--field-line); color: var(--bg); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.catch-step.current, .catch-step.done { color: var(--text); }
+.catch-step.current .catch-mark { background: var(--warn); }
+.catch-step.done .catch-mark { background: var(--ok); }
+.catch-side .btn.warn { border: none; background: var(--warn); color: var(--bg); font-weight: 700; }
+.catch-side .btn[hidden], .catch-side .row[hidden], .catch-side .hint[hidden] { display: none; }
+.catch-side .hint { margin: 0; }
+@media (max-width: 800px) { .catch-body { flex-direction: column; } .catch-side { width: auto; } }
 .alerts { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 .alerts .hint { margin: 0; }
 .alert-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
