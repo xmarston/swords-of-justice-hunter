@@ -1,5 +1,6 @@
-"""Is there a newer release on GitHub? Checked at start and once a day, if the setting allows.
+"""Is there a newer release on GitHub? Checked when the setting allows it.
 
+The app checks at start, once a day, and when it is opened again while it runs.
 Only the release tag is used from the answer: it must look like a version, and the link the
 UI opens is built here from it, never taken from the response.
 """
@@ -11,6 +12,7 @@ import json
 import logging
 import re
 import threading
+import time
 import urllib.request
 from typing import TYPE_CHECKING, TypedDict
 
@@ -35,6 +37,9 @@ USER_AGENT = (
 FETCH_TIMEOUT = 10.0
 CHECK_EVERY = 24 * 3600.0  # seconds between checks
 RETRY_AFTER = 3600.0  # seconds before trying again after a failed check
+RECHECK_MIN = (
+    60.0  # a re-check asked for sooner than this after the last one is skipped
+)
 TAG = re.compile(r"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})$")
 
 
@@ -94,10 +99,13 @@ class UpdateChecker:
         self,
         enabled: Callable[[], bool],
         fetch: Callable[[], str | None] = fetch_latest_tag,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._enabled = enabled
         self._fetch = fetch
+        self._clock = clock
         self._wake = threading.Event()
+        self._asked_at: float | None = None  # when GitHub was last asked
         self.latest: UpdateInfo | None = None
 
     def check(self) -> bool:
@@ -105,6 +113,7 @@ class UpdateChecker:
         if not self._enabled():
             self.latest = None
             return False
+        self._asked_at = self._clock()
         tag = self._fetch()
         if tag is None:
             return False
@@ -123,3 +132,14 @@ class UpdateChecker:
     def poke(self) -> None:
         """Check again now (the setting was turned on)."""
         self._wake.set()
+
+    def recheck(self) -> bool:
+        """Check again now, unless GitHub was asked less than RECHECK_MIN ago.
+
+        For the app opened again while it runs: a release that came out since the last
+        check shows at once, instead of up to a day later.
+        """
+        if self._asked_at is not None and self._clock() - self._asked_at < RECHECK_MIN:
+            return False
+        self.poke()
+        return True

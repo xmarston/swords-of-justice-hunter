@@ -405,3 +405,20 @@ def test_the_page_asks_for_its_files_with_the_version(client):
     for url in (f"/ui/icon.png?v={__version__}", f"/favicon.ico?v={__version__}"):
         with client.get(url, base_url=ORIGIN) as icon:
             assert icon.status_code == 200
+
+
+# ---------------------------------------------------------------------- update check
+def test_a_relaunch_asks_for_an_update_check(web, app):
+    with post(web, "/api/updates/check") as r:
+        assert (r.status_code, r.get_json()) == (200, {"ok": True, "checking": True})
+    assert app.updates._wake.is_set()
+
+
+def test_the_update_check_route_refuses_other_sites(web, app):
+    r = web.post(
+        "/api/updates/check",
+        base_url=ORIGIN,
+        headers={"Origin": "https://evil.example"},
+    )
+    assert r.status_code == 403
+    assert not app.updates._wake.is_set()

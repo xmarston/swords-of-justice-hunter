@@ -254,6 +254,11 @@ def _config_actions(web: Flask, app: App) -> None:
             return jsonify({"ok": False, "message": message}), 400
         return jsonify({"ok": True})
 
+    @web.post("/api/updates/check")
+    def api_check_updates() -> Response:
+        # The .exe opened again while the app runs asks for this before showing the window.
+        return jsonify({"ok": True, "checking": app.updates.recheck()})
+
     @web.get("/api/profiles")
     def api_profiles() -> Response:
         return jsonify({"current": app.profile.id, "profiles": app.profile_list()})

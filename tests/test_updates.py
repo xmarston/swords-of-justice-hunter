@@ -76,6 +76,31 @@ def test_a_failed_fetch_keeps_what_was_known():
     assert checker.latest is not None
 
 
+def test_a_recheck_wakes_the_checker_unless_github_was_just_asked():
+    now = [1000.0]
+    checker = updates.UpdateChecker(
+        lambda: True, lambda: "v0.0.1", clock=lambda: now[0]
+    )
+    assert checker.recheck() is True  # never asked yet
+    checker._wake.clear()
+
+    checker.check()
+    now[0] += updates.RECHECK_MIN - 1
+    assert checker.recheck() is False
+    assert not checker._wake.is_set()
+
+    now[0] += 2
+    assert checker.recheck() is True
+    assert checker._wake.is_set()
+
+
+def test_a_failed_check_also_counts_as_asking():
+    now = [1000.0]
+    checker = updates.UpdateChecker(lambda: True, lambda: None, clock=lambda: now[0])
+    checker.check()
+    assert checker.recheck() is False
+
+
 class _Response(io.BytesIO):
     def __enter__(self):
         return self
