@@ -136,6 +136,7 @@
       <label class="check"><input id="switch_capture" name="switch_capture" type="checkbox"><span data-i18n="ui.switch_capture">Grabar en la Switch si para</span></label>
       <label class="check"><input id="lan" name="lan" type="checkbox"><span data-i18n="ui.lan">Ver desde el móvil</span></label>
       <p id="lanNote" class="hint" hidden></p>
+      <label class="check"><input id="check_updates" name="check_updates" type="checkbox"><span data-i18n="ui.check_updates">Buscar versiones nuevas</span></label>
 
       <h2 class="sub" data-i18n="ui.discord">DISCORD</h2>
       <label><span data-i18n="ui.webhook">Webhook</span>
@@ -165,6 +166,14 @@
   </div>
 
   <main class="main">
+    <!-- New version notice: design option 2 (a strip above everything, hidden while hunting). -->
+    <div id="updateBar" class="update-bar" role="status" hidden>
+      <i class="dot ok"></i>
+      <span class="grow"><strong id="updateTitle"></strong> <span id="updateText" class="muted"></span></span>
+      <a id="updateNotes" class="btn small" target="_blank" rel="noopener noreferrer" data-i18n="update.notes">Novedades</a>
+      <a id="updateGet" class="btn small ok" target="_blank" rel="noopener noreferrer" data-i18n="update.download">Descargar ↗</a>
+      <button id="updateHide" class="btn small icon" type="button" aria-label="Cerrar" data-i18n-aria-label="ui.close">✕</button>
+    </div>
     <!-- Hunt card on top: design option 2 ("tarjeta de caza arriba"). -->
     <section class="hunt" aria-label="Caza actual" data-i18n-aria-label="hunt.current">
       <div class="hunt-name grow">

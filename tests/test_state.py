@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from conftest import run_in_threads
-from sojhunter import i18n, notify
+from sojhunter import i18n, notify, updates
 from sojhunter import settings as cfg
 from sojhunter.app import frames, history, main, server, state
 from sojhunter.app import pad as padcheck
@@ -431,6 +431,18 @@ def test_capture_change_restarts_the_capture(app, monkeypatch):
     assert not restarted.wait(0.05)
     app.update_settings({"capture": "Card"})
     assert restarted.wait(2)
+
+
+def test_update_notice_follows_the_setting(app, monkeypatch):
+    app.updates.latest = updates.newer_release("v99.0.0")
+    assert app.state()["update"]["version"] == "99.0.0"
+    poked = []
+    monkeypatch.setattr(app.updates, "poke", lambda: poked.append(1))
+    app.update_settings({"check_updates": False})
+    assert app.state()["update"] is None
+    assert poked == []
+    app.update_settings({"check_updates": True})
+    assert poked == [1]  # turned back on: look again now
 
 
 def test_concurrent_updates_lose_nothing(app):

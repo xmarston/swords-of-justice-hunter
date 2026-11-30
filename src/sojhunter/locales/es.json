@@ -260,5 +260,10 @@
   "near.prev": "Anterior",
   "near.next": "Siguiente",
   "ui.close": "Cerrar",
-  "ui.result_near": "Normal · casi shiny"
+  "ui.result_near": "Normal · casi shiny",
+  "update.title": "Hay una versión nueva: {version}",
+  "update.text": "(tienes la {current}). Al actualizar se conservan tu perfil, encuentros y vídeos.",
+  "update.notes": "Novedades",
+  "update.download": "Descargar ↗",
+  "ui.check_updates": "Buscar versiones nuevas"
 }

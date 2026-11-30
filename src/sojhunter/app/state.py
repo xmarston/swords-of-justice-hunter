@@ -36,6 +36,7 @@ from sojhunter.hunt import profiles
 from sojhunter.hunt.runner import Hunter
 from sojhunter.i18n import language, t
 from sojhunter.paths import DATA
+from sojhunter.updates import UpdateChecker
 from sojhunter.vision.capture import Capture
 from sojhunter.vision.detectors import classify
 from sojhunter.winutil import beep
@@ -136,6 +137,8 @@ class App:
         self.history = EncounterHistory(HISTORY)
         self.session_times: list[float] = []
         self.alerts = DiscordAlerts(lambda: self.settings)
+        # The checker only runs when started (see main); tests never reach GitHub.
+        self.updates = UpdateChecker(lambda: self.settings["check_updates"])
 
     # ------------------------------------------------------------------ settings
     def _patch_settings(self, **changes: Any) -> None:  # noqa: ANN401 - any setting
@@ -154,6 +157,7 @@ class App:
             if error:
                 return False, error
             capture_changed = new["capture"] != self.settings["capture"]
+            updates_on = new["check_updates"] and not self.settings["check_updates"]
             try:
                 self.settings = cfg.save(new)
             except OSError:
@@ -163,6 +167,8 @@ class App:
             self._tune_hunter()
         if capture_changed:
             threading.Thread(target=self.restart_capture, daemon=True).start()
+        if updates_on:
+            self.updates.poke()
         return True, "ok"
 
     def _tune_hunter(self) -> None:
@@ -612,6 +618,7 @@ class App:
                 "discord_hint": ("…" + webhook[-6:]) if webhook else "",
             },
             "lan_url": f"http://{lan_ip()}:{self.http_port}" if s["lan"] else None,
+            "update": self.updates.latest if s["check_updates"] else None,
         }
 
     def frame_jpeg(self, width: int = VIEW_WIDTH) -> bytes | None:

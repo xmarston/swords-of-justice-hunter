@@ -29,6 +29,7 @@ NEAR_MISS_RANGE = (
     0.95,
 )  # below 0.3 every encounter counts; from 1.0 the hunt stops anyway
 CAMP_SLOTS = 10  # positions of Camp in the X menu: 0-4 top row, 5-9 bottom row
+VERSION_MAX = 20  # longest version text kept for update_dismissed
 
 
 class Settings(TypedDict):
@@ -49,6 +50,8 @@ class Settings(TypedDict):
     setup_done: bool  # the first-run page has been completed
     near_miss_clips: bool  # keep a clip of normal encounters whose sparkles came close
     near_miss_at: float  # ...from this sparkle score (the hunt stops at 1.0)
+    check_updates: bool  # look for a newer release on GitHub at start and once a day
+    update_dismissed: str  # the release whose notice the user closed ("" = none)
 
 
 DEFAULTS: Settings = {
@@ -67,6 +70,8 @@ DEFAULTS: Settings = {
     "setup_done": False,
     "near_miss_clips": True,
     "near_miss_at": 0.8,
+    "check_updates": True,
+    "update_dismissed": "",
 }
 
 _DEFAULTS: dict[str, Any] = dict(DEFAULTS)
@@ -77,6 +82,7 @@ _BOOL_KEYS = (
     "lan",
     "setup_done",
     "near_miss_clips",
+    "check_updates",
 )
 _LOCKED_WHILE_RUNNING = ("port", "capture", "camp_slot")
 _save_lock = threading.Lock()
@@ -109,6 +115,7 @@ _CHECKS: dict[str, Callable[[object], bool]] = {
     "max_encounters": lambda v: v is None or _is_int(v),
     "discord_every": _is_count,
     "near_miss_at": _is_number,
+    "update_dismissed": lambda v: isinstance(v, str) and len(v) <= VERSION_MAX,
 }
 
 
@@ -247,9 +254,9 @@ def apply_patch(
 
 
 def _patch_text(new: dict[str, Any], patch: dict[str, Any]) -> str | None:
-    for key in ("port", "capture"):
+    for key in ("port", "capture", "update_dismissed"):
         if key in patch:
-            if not isinstance(patch[key], str):
+            if not _valid(key, patch[key]):
                 return t("settings.bad_value", name=key)
             new[key] = patch[key]
     return None

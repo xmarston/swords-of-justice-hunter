@@ -123,6 +123,7 @@ function render(s) {
   }
 
   renderBanner(s);
+  renderUpdate(s);
   renderRows(s);
   watchNear(s);
 
@@ -180,6 +181,22 @@ function renderPadHelp(s, pad) {
   if (show) $("padHelpIntro").textContent = T("pad.help_intro", { port: pad.port || "" });
   $("padHelpCheck").disabled = checking;
   $("padHelpCheck").textContent = T(checking ? "ui.checking" : "pad.help_check");
+}
+
+// New version notice: design option 2. Hidden while hunting so it never distracts; the ✕
+// hides it until the next version. The links come from the server, built from the tag.
+const GITHUB = "https://github.com/";
+
+function renderUpdate(s) {
+  const u = s.update;
+  const show = !!u && !s.running && s.settings.update_dismissed !== u.version &&
+    u.url.startsWith(GITHUB) && u.download.startsWith(GITHUB);
+  $("updateBar").hidden = !show;
+  if (!show) return;
+  $("updateTitle").textContent = T("update.title", { version: u.version });
+  $("updateText").textContent = T("update.text", { current: u.current });
+  $("updateNotes").href = u.url;
+  $("updateGet").href = u.download;
 }
 
 function renderBanner(s) {
@@ -452,7 +469,7 @@ function fillForm(cfg) {
   setSelect("setupCapture", cfg.capture);
   $("max_encounters").value = cfg.max_encounters || "";
   $("discord_every").value = cfg.discord_every || "";
-  for (const k of ["beep", "save_clip", "switch_capture", "lan", "near_miss_clips"]) $(k).checked = !!cfg[k];
+  for (const k of ["beep", "save_clip", "switch_capture", "lan", "near_miss_clips", "check_updates"]) $(k).checked = !!cfg[k];
   $("near_miss_at").value = cfg.near_miss_at ?? 0.8;
   $("discord_webhook").placeholder = cfg.discord_set
     ? T("ui.webhook_set", { hint: cfg.discord_hint })
@@ -750,9 +767,16 @@ for (const [id, name] of [["port", "port"], ["capture", "capture"], ["setupPort"
   });
   $(id).addEventListener("focus", loadOptions);
 }
-for (const id of ["beep", "save_clip", "switch_capture", "lan"]) {
+for (const id of ["beep", "save_clip", "switch_capture", "lan", "check_updates"]) {
   $(id).addEventListener("change", (e) => saveSetting(id, e.target.checked));
 }
+$("updateHide").addEventListener("click", async () => {
+  const u = state && state.update;
+  if (!u) return;
+  $("updateBar").hidden = true;
+  const r = await saveSetting("update_dismissed", u.version);
+  if (r.ok) state.settings.update_dismissed = u.version;
+});
 for (const id of ["max_encounters", "discord_every"]) {
   $(id).addEventListener("change", (e) => saveSetting(id, e.target.value));
 }

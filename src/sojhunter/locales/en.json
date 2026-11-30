@@ -260,5 +260,10 @@
   "near.prev": "Previous",
   "near.next": "Next",
   "ui.close": "Close",
-  "ui.result_near": "Normal · near miss"
+  "ui.result_near": "Normal · near miss",
+  "update.title": "A new version is out: {version}",
+  "update.text": "(you have {current}). Updating keeps your profile, encounters and clips.",
+  "update.notes": "What's new",
+  "update.download": "Download ↗",
+  "ui.check_updates": "Look for new versions"
 }
