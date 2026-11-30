@@ -1,0 +1,48 @@
+"""
+Send a few presses and save what the screen shows afterwards.
+
+    python pad.py HOME DOWN RIGHT*3 A wait=2
+    python pad.py            (just a screenshot)
+
+Each token: a button (A B X Y L R ZL ZR PLUS MINUS HOME CAPTURE), a d-pad
+direction (UP DOWN LEFT RIGHT), optionally "*N" to repeat; "wait=S" pauses.
+The frame is saved to debug/pad.jpg.
+"""
+
+import pathlib
+import sys
+import time
+
+import cv2
+
+from hunter import controller as c
+from hunter.capture import Capture
+
+OUT = pathlib.Path(__file__).resolve().parent / "debug" / "pad.jpg"
+
+
+def main(tokens):
+    with Capture() as cap:
+        if tokens:
+            with c.Controller("COM5") as pad:
+                for tok in tokens:
+                    if tok.startswith("wait="):
+                        pad.wait()
+                        time.sleep(float(tok[5:]))
+                        continue
+                    name, _, n = tok.upper().partition("*")
+                    for _ in range(int(n or 1)):
+                        if name in c.DPAD_NAMES:
+                            pad.dpad(c.DPAD_NAMES[name], 80, 150)
+                        else:
+                            pad.press(c.BUTTON_NAMES[name], 80, 150)
+                pad.wait()
+            time.sleep(1.0)
+        _, _, img = cap.frame(cap.latest_jpeg()[0])
+        OUT.parent.mkdir(exist_ok=True)
+        cv2.imwrite(str(OUT), cv2.resize(img, (960, 540)))
+    print("saved", OUT)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

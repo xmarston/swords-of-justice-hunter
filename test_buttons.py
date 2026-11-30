@@ -1,0 +1,62 @@
+"""
+First real input test: open the X menu and close it again, checking each step
+on the capture card. Run it standing in the overworld.
+
+    python test_buttons.py
+"""
+
+import pathlib
+import time
+
+import cv2
+import numpy as np
+
+from hunter import controller as c
+from hunter.capture import Capture
+
+OUT = pathlib.Path(__file__).resolve().parent / "debug"
+
+
+def red_fraction(img) -> float:
+    b, g, r = img[..., 0].astype(int), img[..., 1].astype(int), img[..., 2].astype(int)
+    return float(np.mean((r > 150) & (g < 90) & (b < 110)))
+
+
+def snap(cap, label, shots):
+    _, _, img = cap.frame(cap.latest_jpeg()[0])
+    shots.append((label, img))
+    return red_fraction(img)
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    shots = []
+    with Capture() as cap:
+        before = snap(cap, "antes", shots)
+        print(f"red before: {before:.2f}")
+        t = time.monotonic()
+        with c.Controller("COM5") as pad:
+            print(f"controller ready in {time.monotonic() - t:.2f}s: {pad.info['board']} mode 0x{pad.info['controller_mode']:04x}")
+            time.sleep(1.0)
+            pad.press(c.X, 100, 100)
+            pad.wait()
+            time.sleep(1.5)
+            menu = snap(cap, "tras X", shots)
+            print(f"red after X: {menu:.2f}")
+            pad.press(c.B, 100, 100)
+            pad.wait()
+            time.sleep(1.5)
+            after = snap(cap, "tras B", shots)
+            print(f"red after B: {after:.2f}")
+            for ts, text in pad.dev.events:
+                print("  device:", text)
+    strip = np.hstack([cv2.resize(img, (640, 360)) for _, img in shots])
+    for i, (label, _) in enumerate(shots):
+        cv2.putText(strip, label, (10 + 640 * i, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 255), 2)
+    cv2.imwrite(str(OUT / "test_buttons.jpg"), strip)
+    ok = before < 0.2 and menu > 0.4 and after < 0.2
+    print("RESULT:", "OK - X opened the menu and B closed it" if ok else "CHECK debug/test_buttons.jpg")
+
+
+if __name__ == "__main__":
+    main()

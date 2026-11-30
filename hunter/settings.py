@@ -1,0 +1,38 @@
+"""User settings, stored in data/settings.json (kept out of the code: it holds the Discord webhook)."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+
+PATH = pathlib.Path(__file__).resolve().parent.parent / "data" / "settings.json"
+
+DEFAULTS = {
+    "port": "COM5",
+    "capture": "Live Gamer Portable 2 Plus",
+    "max_encounters": None,     # None = no limit
+    "beep": True,
+    "save_clip": True,
+    "switch_capture": True,     # on a shiny/odd stop, hold Capture so the Switch saves its last 30 s
+    "lan": False,               # also serve the UI to phones on the same network
+    "discord_webhook": "",
+    "discord_every": 0,         # also post a progress message every N encounters (0 = never)
+}
+
+
+def load() -> dict:
+    data = dict(DEFAULTS)
+    if PATH.exists():
+        try:
+            data.update(json.loads(PATH.read_text(encoding="utf-8")))
+        except (ValueError, OSError):
+            pass
+    return data
+
+
+def save(data: dict) -> dict:
+    clean = dict(DEFAULTS)
+    clean.update({k: v for k, v in data.items() if k in DEFAULTS})
+    PATH.parent.mkdir(exist_ok=True)
+    PATH.write_text(json.dumps(clean, indent=1, ensure_ascii=False), encoding="utf-8")
+    return clean
