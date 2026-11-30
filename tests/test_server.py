@@ -165,13 +165,18 @@ def saved() -> dict[str, Any]:
 def test_valid_changes_are_saved(web, app):
     r = save(
         web,
-        {"camp_slot": 4, "beep": False, "max_encounters": "120", "discord_every": 50},
+        {
+            "camp_slot": 4,
+            "beep": False,
+            "max_encounters": "120",
+            "discord_summary_hours": "6",
+        },
     )
     assert (r.status_code, r.get_json()) == (200, {"ok": True})
     assert app.settings["camp_slot"] == 4
     assert app.settings["beep"] is False
     assert saved()["max_encounters"] == 120
-    assert saved()["discord_every"] == 50
+    assert saved()["discord_summary_hours"] == 6
     assert set(saved()) == set(cfg.DEFAULTS)
 
 
@@ -233,14 +238,27 @@ def test_max_encounters(web, app, value, expected):
     assert app.settings["max_encounters"] == expected
 
 
-def test_discord_every_off_is_zero(web, app):
-    assert save(web, {"discord_every": "junk"}).status_code == 200
-    assert app.settings["discord_every"] == 0
+@pytest.mark.parametrize("hours", [0, 2, "junk", None, True, 24])
+def test_summary_hours_must_be_a_choice(web, app, hours):
+    r = save(web, {"discord_summary_hours": hours})
+    assert r.status_code == 400
+    assert app.settings["discord_summary_hours"] == 3
 
 
 @pytest.mark.parametrize(
     "flag",
-    ["beep", "save_clip", "switch_capture", "lan", "setup_done", "near_miss_clips"],
+    [
+        "beep",
+        "save_clip",
+        "switch_capture",
+        "lan",
+        "setup_done",
+        "near_miss_clips",
+        "check_updates",
+        "discord_problems",
+        "discord_near",
+        "discord_summary",
+    ],
 )
 @pytest.mark.parametrize("value", ["false", "true", "", 0, 1, None, []])
 def test_flags_must_be_booleans(web, app, flag, value):

@@ -28,14 +28,14 @@ from typing import TYPE_CHECKING, Any, TypedDict
 from sojhunter import i18n
 from sojhunter import settings as cfg
 from sojhunter.app import pad as padcheck
-from sojhunter.app.alerts import DiscordAlerts
+from sojhunter.app.alerts import DiscordAlerts, Summary
 from sojhunter.app.frames import VIEW_WIDTH, decode_half, view_frame
 from sojhunter.app.history import RECENT_SHOWN, EncounterHistory, make_record
 from sojhunter.device import controller as c
 from sojhunter.hunt import profiles
 from sojhunter.hunt.runner import Hunter
 from sojhunter.i18n import language, t
-from sojhunter.paths import DATA
+from sojhunter.paths import CLIPS, DATA
 from sojhunter.updates import UpdateChecker
 from sojhunter.vision.capture import Capture
 from sojhunter.vision.detectors import classify
@@ -67,6 +67,7 @@ LAN_PROBE = (
     1,
 )  # nothing is sent: it only picks the outgoing interface
 RATE_UNKNOWN = "—"  # rate text while fewer than two encounters have been timed
+ASLEEP_PROBE_EVERY = 60.0  # seconds between console checks while a shiny waits
 
 log = logging.getLogger(__name__)
 
@@ -137,6 +138,12 @@ class App:
         self.history = EncounterHistory(HISTORY)
         self.session_times: list[float] = []
         self.alerts = DiscordAlerts(lambda: self.settings)
+        self.summary_from: tuple[float, int] | None = (
+            None  # (time, encounter n) of the period
+        )
+        self.summary_near = 0  # near misses in the period
+        self.asleep_alerted = False  # the console-asleep alert went out for this stop
+        self.asleep_probe_at = 0.0
         # The checker only runs when started (see main); tests never reach GitHub.
         self.updates = UpdateChecker(lambda: self.settings["check_updates"])
 
@@ -259,7 +266,28 @@ class App:
             return None
         if key != last:
             self.check_pad()
+        self._watch_asleep()
         return key
+
+    def _watch_asleep(self) -> None:
+        """While a possible shiny waits, alert once if the Switch stops seeing the controller.
+
+        That is what happens when it falls asleep, and unlike the screen it is not fooled
+        by the user catching the Pokémon by hand. Read-only: never resets the ESP32.
+        """
+        due = time.monotonic() - self.asleep_probe_at >= ASLEEP_PROBE_EVERY
+        if self.asleep_alerted or not self.awaiting_review or not due:
+            return
+        with self._pad_lock:
+            if self.running or self.manual is not None:  # the manual pad holds the port
+                return
+            self.asleep_probe_at = time.monotonic()
+            pad = padcheck.probe_pad(self.settings["port"])
+            self.pad = pad
+        if pad["key"] == "pad.not_seen":
+            log.info("the console no longer sees the controller while a stop waits")
+            self.asleep_alerted = True
+            self.alerts.console_asleep(self.profile.encounters)
 
     def _manual_idle(self) -> bool:
         idle = time.monotonic() - self.manual_used > MANUAL_IDLE_CLOSE
@@ -400,6 +428,7 @@ class App:
             with self._lock:
                 self.last_stop = None
                 self.session_times = []
+                self.summary_from, self.summary_near = None, 0
                 self.profile = profiles.current(
                     self.profile.id
                 )  # edits made while stopped
@@ -544,12 +573,33 @@ class App:
             self.session_times.append(time.time())
         rec = make_record(data["n"], self.profile.id, result, data.get("clip"))
         self.history.append(rec)
-        every = self.settings["discord_every"]
-        if result.flee and every and data["n"] % every == 0:
-            self.alerts.progress(data["n"], self.rate_text())
+        n = data["n"]
+        clip = data.get("clip")
+        at = cfg.near_miss_at(self.settings)
+        if clip and at is not None:
+            self.summary_near += 1
+            self.alerts.near_miss(n, result.max_sparkle, at, CLIPS / clip)
+        self._maybe_summary(n)
+
+    def _maybe_summary(self, n: int) -> None:
+        """Send the periodic summary when its interval has passed (checked per encounter)."""
+        now = time.monotonic()
+        if self.summary_from is None:
+            self.summary_from = (now, n - 1)
+            return
+        since, first = self.summary_from
+        hours = self.settings["discord_summary_hours"]
+        if now - since < hours * 3600:
+            return
+        self.alerts.summary(
+            Summary(hours, first, n, self.rate_text(), self.summary_near)
+        )
+        self.summary_from, self.summary_near = (now, n), 0
 
     def _on_stop(self, data: dict[str, Any]) -> None:
         kind = data["kind"]
+        self.asleep_alerted = False
+        self.asleep_probe_at = time.monotonic()
         self.last_stop = {
             "kind": kind,
             "reason": data["reason"],

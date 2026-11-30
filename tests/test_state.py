@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 import types
 from typing import Any, ClassVar
 
@@ -15,9 +16,10 @@ import pytest
 from conftest import run_in_threads
 from sojhunter import i18n, notify, updates
 from sojhunter import settings as cfg
+from sojhunter.app import alerts as alerts_mod
 from sojhunter.app import frames, history, main, server, state
 from sojhunter.app import pad as padcheck
-from sojhunter.app.alerts import DiscordAlerts
+from sojhunter.app.alerts import DiscordAlerts, Summary
 from sojhunter.i18n import t
 
 OK_PAD = padcheck.status("ok", "pad.ok", "COM5", board="ESP32", port="COM5")
@@ -330,16 +332,75 @@ def test_stop_alerts(sent):
     assert {c["webhook"] for c in sent} == {hook}
 
 
-def test_start_and_progress_alerts(sent):
+def test_start_and_calibrated_alerts(sent):
     alerts = DiscordAlerts(lambda: dict(cfg.DEFAULTS))
     alerts.started("Hunt", 5, calibrated=False)
     alerts.started("Hunt", 5, calibrated=True)
-    alerts.progress(100, "27.5 s")
     alerts.calibrated("Hunt")
     assert t("discord.calibrate_first") in sent[0]["text"]
     assert t("discord.calibrate_first") not in sent[1]["text"]
-    assert sent[2]["title"] == t("discord.count_title", n=100)
-    assert sent[3]["title"] == t("discord.calibrated_title")
+    assert sent[2]["title"] == t("discord.calibrated_title")
+
+
+def test_optional_alerts_follow_their_settings(sent, tmp_path):
+    chosen = dict(cfg.DEFAULTS)
+    alerts = DiscordAlerts(lambda: chosen)  # type: ignore[arg-type, return-value]
+    clip = tmp_path / "near.mp4"
+    clip.write_bytes(b"mp4")
+    summary = Summary(3, 100, 486, "28.0 s", 2)
+    chosen.update(discord_problems=False, discord_near=False, discord_summary=False)
+    alerts.stopped("error", "why", 12, None, None)
+    alerts.console_asleep(12)
+    alerts.near_miss(7, 0.91, 0.8, clip)
+    alerts.summary(summary)
+    alerts.stopped("shiny", "why", 12, None, None)  # never optional
+    assert [c["kind"] for c in sent] == ["shiny"]
+
+    sent.clear()
+    chosen.update(discord_problems=True, discord_near=True, discord_summary=True)
+    alerts.stopped("error", "why", 12, None, None)
+    alerts.console_asleep(12)
+    alerts.summary(summary)
+    alerts.near_miss(7, 0.91, 0.8, clip)
+    deadline = time.monotonic() + 2
+    while len(sent) < 4 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    error, asleep, summ, near = sent
+    assert error["title"] == t("discord.error_title")
+    assert (asleep["title"], asleep["mention"]) == (t("discord.asleep_title"), True)
+    assert summ["title"] == t("discord.summary_title", hours=3)
+    assert "386" in summ["text"]
+    assert (near["title"], near["video"]) == (t("discord.near_title", n=7), str(clip))
+
+
+def test_a_near_miss_alert_waits_for_its_clip(sent, tmp_path, monkeypatch):
+    monkeypatch.setattr(alerts_mod, "CLIP_POLL", 0.01)
+    alerts = DiscordAlerts(lambda: {**cfg.DEFAULTS, "discord_near": True})
+    clip = tmp_path / "late.mp4"
+    alerts.near_miss(7, 0.91, 0.8, clip)
+    time.sleep(0.1)
+    assert sent == []  # still being written
+    clip.write_bytes(b"mp4")
+    deadline = time.monotonic() + 2
+    while not sent and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert sent[0]["video"] == str(clip)
+
+
+def test_a_near_miss_clip_that_never_comes_sends_the_text(sent, tmp_path, monkeypatch):
+    monkeypatch.setattr(alerts_mod, "CLIP_WAIT", 0.05)
+    monkeypatch.setattr(alerts_mod, "CLIP_POLL", 0.01)
+    alerts = DiscordAlerts(lambda: {**cfg.DEFAULTS, "discord_near": True})
+    alerts.near_miss(7, 0.91, 0.8, tmp_path / "never.mp4")
+    deadline = time.monotonic() + 2
+    while not sent and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert sent[0]["video"] is None
+
+
+def test_shiny_odds():
+    assert alerts_mod.seen_by(1 / 4096, 0) == 0
+    assert round(alerts_mod.seen_by(1 / 4096, 4096), 3) == 0.632
 
 
 # ---------------------------------------------------------------------- App basics
@@ -584,12 +645,14 @@ def test_resume_rules(ready, monkeypatch):
 # ---------------------------------------------------------------------- events from the hunt
 @pytest.fixture
 def events(app):
+    app.summaries, app.near, app.asleep, app.stopped = [], [], [], []
     app.alerts = types.SimpleNamespace(  # type: ignore[assignment]
         calibrated=lambda _name: None,
-        progress=lambda n, rate: app.progress.append((n, rate)),
+        summary=app.summaries.append,
+        near_miss=lambda *a: app.near.append(a),
+        console_asleep=app.asleep.append,
         stopped=lambda *a: app.stopped.append(a),
     )
-    app.progress, app.stopped = [], []
     return app
 
 
@@ -647,12 +710,62 @@ def test_encounter_event_keeps_going_when_the_history_cannot_be_written(events, 
     assert events.recent()[0]["n"] == 1
 
 
-def test_progress_every_n_normal_encounters(events):
-    events.settings = {**events.settings, "discord_every": 2}
-    for n in (1, 2, 3, 4):
-        events.on_event("encounter", {"n": n, "result": result(), "clip": None})
-    events.on_event("encounter", {"n": 6, "result": result(flee=False), "clip": None})
-    assert [n for n, _ in events.progress] == [2, 4]
+def test_summary_every_chosen_hours(events):
+    def age_period(seconds):
+        since, first = events.summary_from
+        events.summary_from = (since - seconds, first)
+
+    events.settings = {**events.settings, "discord_summary_hours": 1}
+    events.on_event("encounter", {"n": 11, "result": result(), "clip": None})
+    age_period(1800)
+    events.on_event("encounter", {"n": 12, "result": result(), "clip": "a.mp4"})
+    assert events.summaries == []
+    age_period(1800)
+    events.on_event("encounter", {"n": 13, "result": result(), "clip": None})
+    (s,) = events.summaries
+    assert (s.hours, s.first, s.last, s.near) == (1, 10, 13, 1)
+    age_period(3600)
+    events.on_event("encounter", {"n": 20, "result": result(), "clip": None})
+    assert (events.summaries[1].first, events.summaries[1].near) == (13, 0)
+
+
+def test_near_miss_events_alert_with_the_clip_path(events):
+    events.on_event("encounter", {"n": 5, "result": result(), "clip": "n5.mp4"})
+    events.on_event("encounter", {"n": 6, "result": result(), "clip": None})
+    ((n, _sparkle, at, clip),) = events.near
+    assert (n, at, clip.name) == (5, cfg.DEFAULTS["near_miss_at"], "n5.mp4")
+
+
+def test_console_asleep_alert_once_per_stop(events, monkeypatch):
+    probes = []
+
+    def probe(port, *, fix=False):
+        probes.append(fix)
+        return padcheck.status("warn", "pad.not_seen", port, port=port)
+
+    monkeypatch.setattr(padcheck, "probe_pad", probe)
+    monkeypatch.setattr(state, "ASLEEP_PROBE_EVERY", 0)
+    events._watch_asleep()
+    assert probes == []  # nothing waits for the user
+    events.on_event(
+        "stop", {"kind": "shiny", "reason": "r", "clip": None, "snapshot": None}
+    )
+    events._watch_asleep()
+    events._watch_asleep()
+    assert probes == [False]  # read-only, and only until it alerted
+    assert events.asleep == [events.profile.encounters]
+
+
+def test_console_asleep_check_leaves_a_manual_pad_alone(events, monkeypatch):
+    monkeypatch.setattr(padcheck, "probe_pad", lambda *_a, **_k: pytest.fail("probed"))
+    monkeypatch.setattr(state, "ASLEEP_PROBE_EVERY", 0)
+    events.on_event(
+        "stop", {"kind": "shiny", "reason": "r", "clip": None, "snapshot": None}
+    )
+    events.manual = object()  # type: ignore[assignment]
+    events._watch_asleep()
+    events.manual = None
+    assert events.asleep == []
 
 
 def test_handler_errors_and_unknown_events_are_swallowed(events, monkeypatch, caplog):

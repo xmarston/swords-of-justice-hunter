@@ -468,7 +468,6 @@ function fillForm(cfg) {
   setSelect("setupPort", cfg.port);
   setSelect("setupCapture", cfg.capture);
   $("max_encounters").value = cfg.max_encounters || "";
-  $("discord_every").value = cfg.discord_every || "";
   for (const k of ["beep", "save_clip", "switch_capture", "lan", "near_miss_clips", "check_updates"]) $(k).checked = !!cfg[k];
   $("near_miss_at").value = cfg.near_miss_at ?? 0.8;
   $("discord_webhook").placeholder = cfg.discord_set
@@ -747,7 +746,11 @@ $("testDiscord").addEventListener("click", async () => {
 });
 
 // Where the error of a failed save is shown; settings without a place of their own use controlMsg.
-const SETTING_MSG = { discord_webhook: "discordMsg", near_miss_at: "nearMsg" };
+const SETTING_MSG = {
+  discord_webhook: "discordMsg", near_miss_at: "nearMsg",
+  discord_problems: "alertsMsg", discord_near: "alertsMsg", discord_summary: "alertsMsg",
+  discord_summary_hours: "alertsMsg",
+};
 
 async function saveSetting(name, value) {
   const r = await api("/api/settings", { [name]: value });
@@ -777,9 +780,7 @@ $("updateHide").addEventListener("click", async () => {
   const r = await saveSetting("update_dismissed", u.version);
   if (r.ok) state.settings.update_dismissed = u.version;
 });
-for (const id of ["max_encounters", "discord_every"]) {
-  $(id).addEventListener("change", (e) => saveSetting(id, e.target.value));
-}
+$("max_encounters").addEventListener("change", (e) => saveSetting("max_encounters", e.target.value));
 $("discord_webhook").addEventListener("change", async (e) => {
   const v = e.target.value.trim();
   if (!v) return;
@@ -790,6 +791,61 @@ $("discord_webhook").addEventListener("change", async (e) => {
     $("discordMsg").className = "hint good";
     $("discordMsg").textContent = T("ui.webhook_saved");
   }
+});
+
+// ---------------------------------------------------------------- Discord alerts
+// Design option 2 ("Elegir avisos"): every message as Discord shows it, with its switch.
+// The previews use the same texts the app sends, filled with this hunt's numbers.
+function renderAlerts() {
+  if (!state) return;
+  const cfg = state.settings;
+  const n = state.encounters || 0;
+  const hours = cfg.discord_summary_hours || 3;
+  const near = cfg.near_miss_at ?? 0.8;
+  const first = Math.max(n - 386, 0);  // an example period of about 3 hours
+  const previews = {
+    shiny: [T("discord.shiny_title"), T("discord.shiny_text", { reason: T("stop.head_shiny"), total: fmtNum(n) })],
+    discord_problems: [T("discord.asleep_title"), T("discord.asleep_text", { total: fmtNum(n) })],
+    discord_near: [T("discord.near_title", { n: fmtNum(n) }),
+      T("discord.near_text", { sparkle: fmtDec(Math.min(near + 0.1, 0.99), 2), at: fmtDec(near, 2) })],
+    discord_summary: [T("discord.summary_title", { hours }), T("discord.summary_text", {
+      count: fmtNum(n - first), first: fmtNum(first), last: fmtNum(n),
+      rate: state.rate, near: 2,
+      charm: fmtDec(100 * cumOdds(3 / 4096, n), 0), plain: fmtDec(100 * cumOdds(1 / 4096, n), 0),
+    })],
+  };
+  for (const card of document.querySelectorAll("#alertsDialog .alert-card")) {
+    const key = card.dataset.alert;
+    const on = key === "shiny" || !!cfg[key];
+    card.classList.toggle("off", !on);
+    card.querySelector(".switch").setAttribute("aria-checked", String(on));
+    card.querySelector(".embed-title").textContent = previews[key][0];
+    card.querySelector(".embed-body").textContent = previews[key][1];
+  }
+  $("discord_summary_hours").value = String(hours);
+  $("discord_summary_hours").disabled = !cfg.discord_summary;
+}
+
+$("chooseAlerts").addEventListener("click", () => {
+  say("alertsMsg", "");
+  renderAlerts();
+  $("alertsDialog").showModal();
+});
+$("alertsClose").addEventListener("click", () => $("alertsDialog").close());
+for (const btn of document.querySelectorAll("#alertsDialog .switch:not([disabled])")) {
+  btn.addEventListener("click", async () => {
+    const key = btn.dataset.setting;
+    const value = btn.getAttribute("aria-checked") !== "true";
+    const r = await saveSetting(key, value);
+    if (r.ok && state) state.settings[key] = value;
+    renderAlerts();
+  });
+}
+$("discord_summary_hours").addEventListener("change", async (e) => {
+  const hours = Number(e.target.value);
+  const r = await saveSetting("discord_summary_hours", hours);
+  if (r.ok && state) state.settings.discord_summary_hours = hours;
+  renderAlerts();
 });
 
 // ---------------------------------------------------------------- first run actions

@@ -142,10 +142,8 @@
       <label><span data-i18n="ui.webhook">Webhook</span>
         <input id="discord_webhook" name="discord_webhook" type="password" placeholder="https://discord.com/api/webhooks/…">
       </label>
-      <label><span data-i18n="ui.discord_every">Aviso de progreso cada N encuentros</span>
-        <input id="discord_every" name="discord_every" type="number" min="0" placeholder="Nunca" data-i18n-placeholder="ui.never">
-      </label>
       <div class="row">
+        <button id="chooseAlerts" class="btn small" type="button" aria-haspopup="dialog" data-i18n="ui.discord_choose">Elegir avisos…</button>
         <button id="testDiscord" class="btn small" type="button" data-i18n="ui.test">Probar</button>
         <span id="discordMsg" class="hint"></span>
       </div>
@@ -345,6 +343,71 @@
       <button class="btn small accent" type="submit" value="ok" data-i18n="hunt.create">Crear</button>
     </div>
   </form>
+</dialog>
+
+<!-- Discord alerts: design option 2 (each real message with its switch). -->
+<dialog id="alertsDialog" class="dialog wide" aria-labelledby="alertsTitle">
+  <div class="alerts">
+    <div class="player-head">
+      <h2 id="alertsTitle" data-i18n="alerts.title">Avisos de Discord</h2>
+      <button id="alertsClose" class="btn small icon" type="button" aria-label="Cerrar" data-i18n-aria-label="ui.close"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2 L12 12 M12 2 L2 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    </div>
+    <p class="hint" data-i18n="alerts.intro">Así llegan los mensajes. Elige cuáles quieres.</p>
+    <div class="alert-grid">
+      <div class="alert-card" data-alert="shiny">
+        <div class="alert-head">
+          <span id="alertName_shiny" class="grow" data-i18n="alerts.shiny">Posible shiny</span>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="alertName_shiny" data-setting="shiny" disabled><span></span></button>
+        </div>
+        <div class="embed shiny">
+          <strong class="embed-title"></strong>
+          <span class="embed-body"></span>
+          <span class="embed-extra" data-i18n="alerts.shiny_extra">Foto + vídeo de 20 s · no se puede apagar</span>
+        </div>
+      </div>
+      <div class="alert-card" data-alert="discord_problems">
+        <div class="alert-head">
+          <span id="alertName_discord_problems" class="grow" data-i18n="alerts.problems">Problemas</span>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="alertName_discord_problems" data-setting="discord_problems"><span></span></button>
+        </div>
+        <div class="embed discord_problems">
+          <strong class="embed-title"></strong>
+          <span class="embed-body"></span>
+          <span class="embed-extra" data-i18n="alerts.problems_extra">También: capturadora perdida, mando desconectado, la caza parada por un error</span>
+        </div>
+      </div>
+      <div class="alert-card" data-alert="discord_near">
+        <div class="alert-head">
+          <span id="alertName_discord_near" class="grow" data-i18n="alerts.near">Casi shiny</span>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="alertName_discord_near" data-setting="discord_near"><span></span></button>
+        </div>
+        <div class="embed discord_near">
+          <strong class="embed-title"></strong>
+          <span class="embed-body"></span>
+          <span class="embed-extra" data-i18n="alerts.near_extra">Con el vídeo del encuentro</span>
+        </div>
+      </div>
+      <div class="alert-card" data-alert="discord_summary">
+        <div class="alert-head">
+          <span id="alertName_discord_summary" class="grow" data-i18n="alerts.summary">Resumen periódico</span>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="alertName_discord_summary" data-setting="discord_summary"><span></span></button>
+        </div>
+        <div class="embed discord_summary">
+          <strong class="embed-title"></strong>
+          <span class="embed-body"></span>
+          <span class="embed-extra" data-i18n="alerts.summary_every_extra">Sustituye al aviso cada N encuentros</span>
+        </div>
+      </div>
+    </div>
+    <label class="row alerts-every"><span data-i18n="alerts.summary_every">Resumen cada</span>
+      <select id="discord_summary_hours" name="discord_summary_hours">
+        <option value="1" data-i18n="alerts.hours_1">1 hora</option>
+        <option value="3" data-i18n="alerts.hours_3">3 horas</option>
+        <option value="6" data-i18n="alerts.hours_6">6 horas</option>
+      </select>
+    </label>
+    <p id="alertsMsg" class="hint" hidden></p>
+  </div>
 </dialog>
 
 <dialog id="nearPlayer" class="dialog wide" aria-labelledby="nearTitle">

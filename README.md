@@ -73,8 +73,10 @@ Then create your first **hunt**: the Pokémon you are after and a name, for exam
 - The **manual controller** sends single presses while the hunt is stopped, plus "Run from
   battle" and "Close menus".
 - **Shiny odds** shows the chance of having seen it by now, with and without the Shiny Charm.
-- **Discord**: paste a webhook URL to get a message when the hunt stops (with a screenshot
-  and the clip) and, if you want, every N encounters.
+- **Discord**: paste a webhook URL to get a message when the hunt stops on a possible shiny
+  (with a screenshot and the clip). **Choose alerts…** shows every message as it arrives and
+  turns on or off the rest: problems (an error stop, or the console falling asleep while a
+  shiny waits), near misses with their clip, and a summary every 1, 3 or 6 hours.
 - **View from your phone** serves the page on your local network.
 
 One hunt is the Pokémon you are after with one particular lead Pokémon. Keep a hunt per

@@ -73,8 +73,10 @@ Después crea tu primera **caza**: el Pokémon que buscas y un nombre, por ejemp
 - El **mando manual** manda pulsaciones sueltas con la caza parada, más "Huir del combate" y
   "Cerrar menús".
 - **Probabilidad shiny** muestra la probabilidad de haberlo visto ya, con y sin amuleto iris.
-- **Discord**: pega la URL de un webhook para recibir un mensaje cuando la caza pare (con
-  captura de pantalla y vídeo) y, si quieres, cada N encuentros.
+- **Discord**: pega la URL de un webhook para recibir un mensaje cuando la caza pare por un
+  posible shiny (con captura de pantalla y vídeo). **Elegir avisos…** enseña cada mensaje tal
+  como llega y enciende o apaga el resto: problemas (una parada por error, o la consola
+  dormida con un shiny esperando), casi shiny con su vídeo, y un resumen cada 1, 3 o 6 horas.
 - **Ver desde el móvil** sirve la página en tu red local.
 
 Una caza es el Pokémon que buscas con un Pokémon concreto al frente de tu equipo. Ten una
