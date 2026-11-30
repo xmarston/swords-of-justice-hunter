@@ -1174,3 +1174,35 @@ def test_a_bad_frame_is_skipped_not_fatal(app, monkeypatch):
 
 def test_corrupt_jpeg_data_is_not_a_crash():
     assert frames.decode_half(b"\xff\xd8\xff garbage") is None
+
+
+def test_a_relaunch_asks_the_running_app_to_check_for_updates(monkeypatch):
+    asked = []
+
+    class _Done:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def urlopen(req, timeout):
+        asked.append((req.full_url, req.get_method(), timeout))
+        return _Done()
+
+    monkeypatch.setattr(main.urllib.request, "urlopen", urlopen)
+    main.ask_for_update_check(8799)
+    assert asked == [
+        ("http://127.0.0.1:8799/api/updates/check", "POST", main.UPDATE_ASK_TIMEOUT)
+    ]
+
+
+def test_a_relaunch_shrugs_off_an_app_that_cannot_answer(monkeypatch):
+    def urlopen(req, timeout):
+        del req, timeout
+        raise OSError(
+            "refused"
+        )  # an older app without the route answers 404 (also OSError)
+
+    monkeypatch.setattr(main.urllib.request, "urlopen", urlopen)
+    main.ask_for_update_check(8799)  # no exception

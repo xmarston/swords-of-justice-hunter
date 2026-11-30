@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from typing import TYPE_CHECKING
 
 from sojhunter import APP_NAME, __version__, i18n
@@ -39,6 +40,8 @@ BYE_GRACE = 8.0
 # Seconds without any window, while no hunt runs, before the app quits.
 IDLE_QUIT = 900.0
 LOOP_PAUSE = 1.0
+# Seconds to wait for the running app to take a request for an update check.
+UPDATE_ASK_TIMEOUT = 3.0
 FFMPEG_PROBE_TIMEOUT = 20.0
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
@@ -148,6 +151,23 @@ def _show_window(app: App, url: str) -> None:
         open_window(url)
 
 
+def ask_for_update_check(port: int) -> None:
+    """Ask the app already running on `port` to look for a newer release now.
+
+    It checks at start and then once a day, so a release that came out while it runs
+    would otherwise wait for the next day. Any failure is only logged: the window opens
+    all the same.
+    """
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/updates/check", data=b"", method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=UPDATE_ASK_TIMEOUT):  # noqa: S310 - our own local server
+            pass
+    except OSError as e:
+        log.info("could not ask the running app to check for updates: %s", e)
+
+
 def exit_reason(app: App, now: float) -> str | None:
     """Why the app should quit now, or None.
 
@@ -203,6 +223,7 @@ def main() -> None:
         sys.exit(self_test())
     i18n.set_language(cfg.load()["language"])
     if port_in_use(args.port):  # already running: just show it
+        ask_for_update_check(args.port)
         if not args.no_window:
             open_window(f"http://127.0.0.1:{args.port}/")
         return
