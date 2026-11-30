@@ -5,9 +5,23 @@ battle menu appears.
 Every frame is used (stamped by the capture thread), so the timings don't depend
 on how fast we process. Sparkle search runs on a thread pool in parallel.
 
-The verdict is deliberately one-sided: "flee" only when the encounter matches a
-normal Cobalion intro in every measured way. Anything else is "stop", and the
-hunter then sends no more input so the user can check it.
+The verdict is deliberately one-sided: "flee" only when the encounter matches the
+profile's normal intro (see profiles.py) in every measured way. Anything else is
+"stop", and the hunter then sends no more input so the user can check it.
+
+What is measured (seconds, from the white flash that starts the battle):
+
+    to_dialog1  flash -> first dialog ("A wild X appeared!")
+    dialog1     first dialog on screen
+    gap         first dialog -> second one. PA's "wild animation" window: a shiny's
+                sparkle animation plays here and makes it ~2.3 s instead of ~0.4 s
+    dialog2     second dialog ("Go! <your Pokémon>!")
+    to_menu     last dialog -> battle menu
+
+These depend on the target Pokémon, the lead Pokémon and the game language, so each
+profile calibrates them. Weather ("It's hailing.") or abilities add dialogs after
+dialog 2, after the window where a shiny shows; they are accepted within loose bounds
+and never need calibrating.
 """
 
 from __future__ import annotations
@@ -21,31 +35,23 @@ import numpy as np
 from ..vision import detectors as d
 from ..vision import shiny
 
-# Normal Cobalion intro, measured on 60 fps captures (seconds). See tools_shiny.py.
-BASELINE = {
-    "to_dialog1": 1.50,   # white flash -> "¡Un Cobalion salvaje te corta el paso!"
-    "dialog1": 2.22,
-    "gap": 0.42,          # PA's "wild animation" window ends here; a shiny makes it longer
-    "dialog2": 2.48,      # "¡Adelante, Tornadus!"
-    "to_menu": 1.18,      # end of dialog 2 -> battle menu
-    # (identical to 10 ms in all 5 encounters of recordings/20261129-214201-manual.mkv)
-}
-# In a hailstorm the game adds "Está granizando..." after Tornadus is sent out, i.e. after the window
-# where a shiny would show. Medians of 5 live encounters, 2026-11-30 00:04-00:06 (60 fps).
-HAIL = {
-    "to_dialog1": 1.62,   # ~0.12 s later than without hail
-    "dialog1": 2.22, "gap": 0.42, "dialog2": 2.47,   # unchanged
-    "weather_gap": 0.75,  # end of dialog 2 -> hail message (hail animation)
-    "weather": 0.61,      # "Está granizando..."
-    "to_menu": 0.72,      # end of the hail message -> battle menu
-}
-TOLERANCE = 0.30          # seconds, per interval
+CORE = ("to_dialog1", "dialog1", "gap", "dialog2")    # compared with the profile
+TOLERANCE = 0.30          # seconds, per interval. Measured spread of normal encounters: ~0.05 s
+# Without a calibrated profile the wild-animation gap must still look normal (~0.4 s measured;
+# a shiny makes it ~2.3 s).
+UNCALIBRATED_MAX_GAP = 1.0
+# Extra dialogs after dialog 2 (weather, abilities). Measured hail: 0.75 s of animation, then
+# a 0.6 s message, then 0.72 s to the menu.
+MAX_EXTRA_DIALOGS = 2
+EXTRA_GAP_MAX = 2.0
+EXTRA_DIALOG_MAX = 4.0
+DEFAULT_TO_MENU = 1.5     # bound for the time to the menu when the profile has none
 SPARKLE_STOP = 1.0        # normal encounters peak at 0.4 in clear weather
-# Hail flakes look like PA's square sparkles: in 165 hail encounters (2026-11-30) the peak was
-# 0.3-0.7 and once 1.10, a normal Cobalion that stopped the hunt. Under hail we only stop on
-# sparkles at PA's own shiny threshold. A real shiny is still caught by the timing: its
-# animation delays dialog 2 by ~2.3 s, far outside TOLERANCE.
-SPARKLE_STOP_HAIL = shiny.ALPHA_THRESHOLD
+# Weather particles look like PA's square sparkles: in 165 hail encounters the peak was 0.3-0.7
+# and once 1.10, a normal encounter that stopped the hunt. With weather we only stop on sparkles
+# at PA's own shiny threshold. A real shiny is still caught by the timing: its animation delays
+# dialog 2 by ~2.3 s, far outside TOLERANCE.
+SPARKLE_STOP_WEATHER = shiny.ALPHA_THRESHOLD
 MAX_FRAME_GAP = 0.25      # a longer hole in the capture means we may have missed something
 TIMEOUT = 30.0
 MENU_CONFIRM = 0.15
@@ -63,6 +69,10 @@ class Result:
     max_gap: float
     best_sparkle_t: float | None = None
     sparkle_at: float | None = None   # seconds after the white flash
+    extra_dialogs: int = 0            # dialogs after dialog 2 (weather, abilities)
+    # Only the dialog lengths are off, and nothing points at a shiny: most likely the lead
+    # Pokémon or the game language changed since the profile was calibrated.
+    recalibrate: bool = False
 
     def summary(self) -> str:
         t = " ".join(f"{k}={v:.2f}" for k, v in self.timings.items())
@@ -101,8 +111,11 @@ def _sparkle_job(t, jpg):
 
 
 class Encounter:
-    def __init__(self, t0: float, pool: cf.Executor | None = None, sparkle_every: int = 1):
+    def __init__(self, t0: float, pool: cf.Executor | None = None, baseline: dict | None = None,
+                 sparkle_every: int = 1):
+        """baseline: the profile's calibrated timings, or None while calibrating."""
         self.t0 = t0
+        self.baseline = baseline
         self.pool = pool or cf.ThreadPoolExecutor(3)
         self._own_pool = pool is None
         self.sparkle_every = sparkle_every
@@ -167,35 +180,22 @@ class Encounter:
             if s.alpha > max_alpha:
                 best_t, max_alpha = t, s.alpha
 
-        timings = {}
         segs = merge_segments([s for s in self.samples if self.menu_t is None or s[0] < self.menu_t])
         if self.timed_out or self.menu_t is None:
             reasons.append("no battle menu")
-        if len(segs) == 2:
-            (a1, b1), (a2, b2) = segs
-            timings = {"to_dialog1": a1 - self.t0, "dialog1": b1 - a1, "gap": a2 - b1,
-                       "dialog2": b2 - a2, "to_menu": (self.menu_t or b2) - b2}
-            base = BASELINE
-        elif len(segs) == 3:
-            # Only the hail pattern is accepted; any other third dialog stops the hunt.
-            (a1, b1), (a2, b2), (a3, b3) = segs
-            timings = {"to_dialog1": a1 - self.t0, "dialog1": b1 - a1, "gap": a2 - b1,
-                       "dialog2": b2 - a2, "weather_gap": a3 - b2, "weather": b3 - a3,
-                       "to_menu": (self.menu_t or b3) - b3}
-            base = HAIL
+        timings = timings_of(segs, self.t0, self.menu_t)
+        extras = max(0, len(segs) - 2)
+        off_core = []
+        if len(segs) < 2 or extras > MAX_EXTRA_DIALOGS:
+            reasons.append(f"{len(segs)} dialogs instead of 2" + (f" (+ up to {MAX_EXTRA_DIALOGS} after the 2nd)"
+                                                                   if len(segs) > 2 else ""))
         else:
-            reasons.append(f"{len(segs)} dialogs instead of 2")
-            base = None
-        if base:
-            off = [f"{k} {v:.2f}s (normal {base[k]:.2f}s)" for k, v in timings.items()
-                   if abs(v - base[k]) > TOLERANCE]
-            if off and len(segs) == 3:
-                reasons.append("3 dialogs and not the hail pattern: " + "; ".join(off))
-            else:
-                reasons.extend(off)
+            off_core, off_other = check_timings(timings, extras, self.baseline)
+            reasons.extend(off_core + off_other)
         if verdict.shiny:
             reasons.append(f"PA detector: {verdict.kind}")
-        if max_alpha >= (SPARKLE_STOP_HAIL if base is HAIL else SPARKLE_STOP):
+        sparkle_hit = max_alpha >= (SPARKLE_STOP_WEATHER if extras else SPARKLE_STOP)
+        if sparkle_hit:
             reasons.append(f"sparkles alpha {max_alpha:.2f}")
         if self.max_gap > MAX_FRAME_GAP:
             reasons.append(f"capture stalled {self.max_gap:.2f}s")
@@ -203,5 +203,44 @@ class Encounter:
         expected = span * 60 / self.sparkle_every
         if len(sparks) < 0.8 * expected:
             reasons.append(f"only {len(sparks)} sparkle frames of ~{expected:.0f}")
+        recalibrate = (bool(off_core) and not any(r.startswith("gap ") for r in off_core)
+                       and not verdict.shiny and not sparkle_hit)
         return Result(not reasons, reasons, verdict, timings, max_alpha, self.n, len(sparks),
-                      self.max_gap, best_t, None if best_t is None else best_t - self.t0)
+                      self.max_gap, best_t, None if best_t is None else best_t - self.t0,
+                      extras, recalibrate)
+
+
+def timings_of(segs, t0: float, menu_t: float | None) -> dict[str, float]:
+    """Interval lengths from the dialog segments (see the module docstring)."""
+    if len(segs) < 2:
+        return {}
+    (a1, b1), (a2, b2) = segs[:2]
+    timings = {"to_dialog1": a1 - t0, "dialog1": b1 - a1, "gap": a2 - b1, "dialog2": b2 - a2}
+    end = b2
+    for i, (a, b) in enumerate(segs[2:], 1):
+        timings[f"extra_gap{i}"] = a - end
+        timings[f"extra{i}"] = b - a
+        end = b
+    timings["to_menu"] = (menu_t or end) - end
+    return timings
+
+
+def check_timings(timings: dict, extras: int, baseline: dict | None) -> tuple[list[str], list[str]]:
+    """(problems with the calibrated dialog timings, other problems) as readable strings."""
+    core, other = [], []
+    if baseline:
+        for k in CORE:
+            if abs(timings[k] - baseline[k]) > TOLERANCE:
+                core.append(f"{k} {timings[k]:.2f}s (normal {baseline[k]:.2f}s)")
+    elif timings["gap"] > UNCALIBRATED_MAX_GAP:
+        core.append(f"gap {timings['gap']:.2f}s (normal ~0.4s, a shiny ~2.3s)")
+    base_menu = (baseline or {}).get("to_menu")
+    if extras == 0 and base_menu is not None:
+        if abs(timings["to_menu"] - base_menu) > TOLERANCE:
+            other.append(f"to_menu {timings['to_menu']:.2f}s (normal {base_menu:.2f}s)")
+    elif timings["to_menu"] > (base_menu or DEFAULT_TO_MENU) + TOLERANCE:
+        other.append(f"to_menu {timings['to_menu']:.2f}s (normal up to {(base_menu or DEFAULT_TO_MENU):.2f}s)")
+    for i in range(1, extras + 1):
+        if timings[f"extra_gap{i}"] > EXTRA_GAP_MAX or timings[f"extra{i}"] > EXTRA_DIALOG_MAX:
+            other.append(f"extra dialog {i}: {timings[f'extra_gap{i}']:.2f}s + {timings[f'extra{i}']:.2f}s")
+    return core, other

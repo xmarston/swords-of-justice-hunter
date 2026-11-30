@@ -1,11 +1,11 @@
 """
-Decision logic of the Cobalion camp hunt, kept free of any I/O so it can be
+Decision logic of the camp-reset hunt, kept free of any I/O so it can be
 tested with a simulated game (tests/test_brain.py).
 
 The runner feeds it (time, screen state) and executes what it returns:
     Press(key)            press a button / d-pad direction, then call after_press()
     StartEncounter(t0)    battle started: judge every frame from t0 with Encounter
-    Counted()             one more Cobalion seen and fled from
+    Counted()             one more encounter seen and fled from
     Stop(kind, reason)    stop and send no more input ("shiny", "check" or "error")
 
 Cycle:
@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..vision.detectors import XMENU_SLOTS, State
+from ..vision.detectors import XMENU_SLOT_COUNT, State
 
 
 @dataclass
@@ -59,11 +59,15 @@ DEBOUNCE_DEFAULT = 0.2
 SETTLE = 0.15                       # ignore frames right after a press (capture latency)
 CONTROLLER_HELP = ("La Switch no reacciona al mando, ni tras reiniciarlo desde el PC. ¿Está encendida? "
                    "Desenchufa el ESP32 del PC, vuelve a enchufarlo y dale a iniciar otra vez.")
-TARGET_SLOT = XMENU_SLOTS.index("camp")
+DEFAULT_CAMP_SLOT = 9                # where the game puts Camp in the X menu
 
 
 class Brain:
-    def __init__(self):
+    def __init__(self, camp_slot: int = DEFAULT_CAMP_SLOT):
+        if not 0 <= camp_slot < XMENU_SLOT_COUNT:
+            raise ValueError(f"camp_slot must be 0-{XMENU_SLOT_COUNT - 1}")
+        self.camp_slot = camp_slot
+        self.camp_state = f"xmenu:{camp_slot}"
         self.phase = "start"
         self.t = 0.0
         self.phase_t: float | None = None
@@ -164,7 +168,7 @@ class Brain:
         if not s.startswith("xmenu:"):
             return self._dispatch(s)
         slot = s.split(":", 1)[1]
-        if slot == "camp":
+        if slot == str(self.camp_slot):
             self._goto("entering")
             return [Press("A")]
         if slot == "unknown":
@@ -174,8 +178,8 @@ class Brain:
         self.moves += 1
         if self.moves > 12:
             return self._stop("error", "No consigo llevar el cursor a Campamento.")
-        r, c = divmod(XMENU_SLOTS.index(slot), 5)
-        tr, tc = divmod(TARGET_SLOT, 5)
+        r, c = divmod(int(slot), 5)
+        tr, tc = divmod(self.camp_slot, 5)
         if r != tr:
             return [Press("DOWN" if r < tr else "UP")]
         return [Press("RIGHT" if c < tc else "LEFT")]
@@ -184,12 +188,12 @@ class Brain:
         if s == "camp":
             self._goto("camp")
             return self._camp(s, 0.0)
-        if s == "xmenu:camp" and e > 2.5:
+        if s == self.camp_state and e > 2.5:
             if self.tries < 2:
                 self.tries += 1
                 return [Press("A")]
             return self._stop("error", CONTROLLER_HELP)
-        if s and s not in ("black", "white", "other", "xmenu:camp"):
+        if s and s not in ("black", "white", "other", self.camp_state):
             return self._dispatch(s)
         if e > 20:
             self._goto("start")
@@ -253,7 +257,7 @@ class Brain:
         if s == "overworld" and e > 8:
             self.no_encounter += 1
             if self.no_encounter > 3:
-                return self._stop("error", "He salido del campamento 4 veces y Cobalion no aparece.")
+                return self._stop("error", "He salido del campamento 4 veces y el Pokémon no aparece.")
             self._goto("open_menu")
             return [Press("X")]
         if s and s.startswith("battle"):
@@ -287,7 +291,9 @@ class Brain:
         shiny_like = result.verdict.shiny or result.max_sparkle >= 1.0
         kind = "shiny" if shiny_like else "check"
         head = "¡Posible SHINY!" if shiny_like else "Encuentro distinto de lo normal."
-        return self._stop(kind, f"{head} No toco nada. Motivo: {'; '.join(result.reasons)}")
+        hint = (" Si has cambiado el Pokémon de cabeza o el idioma del juego, recalibra el perfil."
+                if getattr(result, "recalibrate", False) else "")
+        return self._stop(kind, f"{head} No toco nada. Motivo: {'; '.join(result.reasons)}.{hint}")
 
     def _flee(self, s, e):
         if s is None:

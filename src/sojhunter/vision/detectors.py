@@ -48,11 +48,12 @@ def is_white(img) -> bool:
 
 
 # ----------------------------------------------------------------------------- X menu
-# Two rows of five round icons. Centres measured on the 1080p capture.
+# Two rows of five round icons. Centres measured on the 1080p capture. Players can rearrange
+# the icons, so slots are reported by position: 0-4 top row, 5-9 bottom row (the game's default
+# layout ends with Options at 8 and Camp at 9).
 XMENU_COLS = (0.133, 0.317, 0.500, 0.683, 0.866)
 XMENU_ROWS = (0.225, 0.560)
-XMENU_SLOTS = ("pokedex", "pokemon", "bag", "vs", "save",
-               "map", "mystery_gift", "trainer_card", "options", "camp")
+XMENU_SLOT_COUNT = len(XMENU_COLS) * len(XMENU_ROWS)
 XMENU_RED_POINTS = ((0.43, 0.41), (0.22, 0.41), (0.60, 0.41), (0.40, 0.75), (0.60, 0.75))
 
 
@@ -66,7 +67,7 @@ def _slot_darkness(img, cx, cy, dx=0.040, w=0.012, h=0.03):
 
 
 def xmenu_cursor(img):
-    """Returns the selected slot name, or None if this isn't the X menu."""
+    """Returns the selected slot ("0"-"9"), "unknown", or None if this isn't the X menu."""
     if xmenu_bg_ok(img) < 4:
         return None
     vals = [_slot_darkness(img, cx, cy) for cy in XMENU_ROWS for cx in XMENU_COLS]
@@ -74,7 +75,7 @@ def xmenu_cursor(img):
     darkest, second = vals[order[0]], vals[order[1]]
     # The selected icon is black but pulses (measured 60-90); idle icons are 200+.
     if darkest < 130 and second > 170:
-        return XMENU_SLOTS[order[0]]
+        return str(int(order[0]))
     return "unknown"
 
 

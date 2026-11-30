@@ -69,6 +69,14 @@ def make_server(app: App) -> Flask:
         for k in ("beep", "save_clip", "switch_capture", "lan"):
             if k in body:
                 new[k] = bool(body[k])
+        if "camp_slot" in body and not app.running:
+            try:
+                slot = int(body["camp_slot"])
+            except (TypeError, ValueError):
+                slot = -1
+            if not 0 <= slot <= 9:
+                return jsonify({"ok": False, "message": "La posición de Campamento va de 0 a 9."}), 400
+            new["camp_slot"] = slot
         for k in ("max_encounters", "discord_every"):
             if k in body:
                 try:
@@ -90,6 +98,26 @@ def make_server(app: App) -> Flask:
         if capture_changed:
             threading.Thread(target=app.restart_capture, daemon=True).start()
         return jsonify({"ok": True})
+
+    @web.get("/api/profiles")
+    def api_profiles():
+        return jsonify({"current": app.profile.id, "profiles": app.profile_list()})
+
+    @web.post("/api/profiles")
+    def api_new_profile():
+        body = request.get_json(force=True) or {}
+        ok, msg = app.new_profile(str(body.get("name", "")), str(body.get("target", "")))
+        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+    @web.post("/api/profiles/select")
+    def api_select_profile():
+        ok, msg = app.select_profile(str((request.get_json(force=True) or {}).get("id", "")))
+        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+    @web.post("/api/profiles/recalibrate")
+    def api_recalibrate():
+        ok, msg = app.recalibrate()
+        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
 
     @web.post("/api/press")
     def api_press():

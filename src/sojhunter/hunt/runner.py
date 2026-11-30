@@ -5,16 +5,16 @@ Runs the hunt: capture card -> screen state -> Brain -> controller.
     hunter.run(stop_event)          # blocks until stopped, a shiny, or an error
 
 Events passed to on_event(kind, data):
-    "status"    {"phase", "encounters", "state"}
-    "encounter" {"n", "result"}             every judged battle
-    "stop"      {"kind", "reason", "clip"}  the hunt has ended
+    "status"     {"phase", "encounters", "state", "calibration"}
+    "encounter"  {"n", "result"}             every judged battle
+    "calibrated" {"timings"}                 the profile has just been calibrated
+    "stop"       {"kind", "reason", "clip"}  the hunt has ended
 """
 
 from __future__ import annotations
 
 import concurrent.futures as cf
 import datetime as dt
-import json
 import logging
 import os
 import queue
@@ -25,12 +25,13 @@ import cv2
 import numpy as np
 
 from ..device import controller as c
-from ..paths import CLIPS, DATA, LOGS
+from ..paths import CLIPS, LOGS
 from ..vision.capture import Capture
 from ..vision.detectors import classify
 from ..winutil import above_normal_priority
 from . import brain as b
 from .encounter import Encounter, _sparkle_job
+from .profiles import Calibration, Profile
 
 # Sparkle search on every 1080p frame (JPEG decode + 4 threshold passes) costs ~22 ms of CPU per
 # frame, more with hail and daylight. With 3 threads it fell behind from 06:00 on 2026-11-30 and
@@ -57,31 +58,43 @@ def _decode_small(jpg: bytes):
     return cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
 
 
-class Stats:
-    def __init__(self, path=DATA / "stats.json"):
-        self.path = path
-        self.data = {"encounters": 0, "sessions": []}
-        if path.exists():
-            self.data.update(json.loads(path.read_text(encoding="utf-8")))
-
-    def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self.data, indent=1, ensure_ascii=False), encoding="utf-8")
-
-
 class Hunter:
-    def __init__(self, port: str, on_event=None, max_encounters: int | None = None,
-                 save_clip: bool = True, switch_capture: bool = True):
+    def __init__(self, port: str, profile: Profile, camp_slot: int = b.DEFAULT_CAMP_SLOT, on_event=None,
+                 max_encounters: int | None = None, save_clip: bool = True, switch_capture: bool = True):
         self.port = port
+        self.profile = profile
+        self.camp_slot = camp_slot
+        self.calibration = Calibration() if profile.timings is None else None
         self.switch_capture = switch_capture
         self.on_event = on_event or (lambda kind, data: None)
         self.max_encounters = max_encounters
         self.save_clip = save_clip
-        self.stats = Stats()
         self.session = 0
-        self.brain = b.Brain()
+        self.brain = b.Brain(camp_slot)
         self.latest_jpg: bytes | None = None   # for a live view
         self.state = None
+
+    def _calibration_progress(self):
+        c_ = self.calibration
+        return [len(c_.samples), c_.needed] if c_ else None
+
+    def _status(self, phase: str):
+        self._emit("status", phase=phase, encounters=self.profile.encounters,
+                   state=str(self.state) if self.state else None, calibration=self._calibration_progress())
+
+    def _calibrate(self, res):
+        """While the profile is uncalibrated, every normal encounter is a calibration sample."""
+        if self.calibration is None or not res.flee:
+            return
+        problem = self.calibration.add(res.timings)
+        if problem:
+            res.flee = False
+            res.reasons.append(problem)
+        elif self.calibration.done:
+            self.calibration.finish(self.profile)
+            log.info("profile %s calibrated: %s", self.profile.id, self.profile.timings)
+            self._emit("calibrated", timings=self.profile.timings)
+            self.calibration = None
 
     def _emit(self, event, **data):
         try:
@@ -102,7 +115,8 @@ class Hunter:
             raise
         stop_kind, stop_reason = "user", "Parado por el usuario."
         q = cap.subscribe()
-        log.info("hunt started: %s", pad.info)
+        log.info("hunt started: %s, profile %s (%s), camp slot %d", pad.info, self.profile.id,
+                 "calibrated" if self.calibration is None else "calibrating", self.camp_slot)
         resets_left = 1     # automatic ESP32 restarts; refilled by every counted encounter
         seen = None         # last screen logged during flee
         try:
@@ -136,8 +150,10 @@ class Hunter:
                             res = enc.result()
                             enc = None
                             self.session += 1
-                            log.info("encounter %d: %s", self.stats.data["encounters"] + 1, res.summary())
-                            self._emit("encounter", n=self.stats.data["encounters"] + 1, result=res)
+                            self._calibrate(res)
+                            n = self.profile.encounters + 1
+                            log.info("encounter %d: %s", n, res.summary())
+                            self._emit("encounter", n=n, result=res)
                             actions = self.brain.encounter_result(res, t, classify(small))
                             if actions:
                                 break
@@ -154,7 +170,7 @@ class Hunter:
                         if isinstance(a, b.StartEncounter):
                             # The rest of this batch (and everything after) goes to the judge.
                             log.info("battle started")
-                            enc = Encounter(a.t0, pool)
+                            enc = Encounter(a.t0, pool, self.profile.timings)
                     actions = [a for a in acts if not isinstance(a, b.StartEncounter)]
                     if actions:
                         break
@@ -162,8 +178,8 @@ class Hunter:
                 for act in actions:
                     if isinstance(act, b.Counted):
                         resets_left = 1
-                        self.stats.data["encounters"] += 1
-                        self.stats.save()
+                        self.profile.encounters += 1
+                        self.profile.save()
                         if self.max_encounters and self.session >= self.max_encounters:
                             stop_kind, stop_reason = "user", f"Hecho: {self.session} encuentros."
                             stop.set()
@@ -180,8 +196,7 @@ class Hunter:
                         # the brain re-presses anything that had no effect.
                         resets_left -= 1
                         log.warning("console ignores the controller: restarting the ESP32")
-                        self._emit("status", phase="resetting", encounters=self.stats.data["encounters"],
-                                   state=str(self.state) if self.state else None)
+                        self._status("resetting")
                         pad.close()
                         try:
                             c.hard_reset(self.port)
@@ -192,15 +207,14 @@ class Hunter:
                             stop.set()
                             break
                         log.info("controller restarted: %s", pad.info)
-                        self.brain = b.Brain()
+                        self.brain = b.Brain(self.camp_slot)
                         _drain_older(q, time.monotonic())
                         break
                     elif isinstance(act, b.Stop):
                         stop_kind, stop_reason = act.kind, act.reason
                         stop.set()
                         break
-                self._emit("status", phase=self.brain.phase, encounters=self.stats.data["encounters"],
-                           state=str(self.state) if self.state else None)
+                self._status(self.brain.phase)
         finally:
             if self.switch_capture and stop_kind in ("shiny", "check"):
                 # Holding Capture makes the console save its last 30 s of video. It is handled by
@@ -223,10 +237,10 @@ class Hunter:
                 if not cap.save_clip(clip):
                     clip = None
             pool.shutdown(wait=False, cancel_futures=True)
-            self.stats.data["sessions"].append({
+            self.profile.sessions.append({
                 "end": dt.datetime.now().isoformat(timespec="seconds"),
                 "encounters": self.session, "stop": stop_kind, "reason": stop_reason})
-            self.stats.save()
+            self.profile.save()
             log.info("hunt stopped (%s): %s", stop_kind, stop_reason)
             self._emit("stop", kind=stop_kind, reason=stop_reason, clip=str(clip) if clip else None,
                        snapshot=snapshot)

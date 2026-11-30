@@ -11,6 +11,8 @@ PATH = DATA / "settings.json"
 DEFAULTS = {
     "port": "",                 # serial port of the ESP32, chosen in the app
     "capture": "",              # DirectShow name of the capture card, chosen in the app
+    "profile": "",              # id of the hunt profile in use (data/profiles/<id>.json)
+    "camp_slot": 9,             # position of Camp in the X menu: 0-4 top row, 5-9 bottom row
     "max_encounters": None,     # None = no limit
     "beep": True,
     "save_clip": True,

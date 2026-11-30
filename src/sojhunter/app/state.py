@@ -22,7 +22,8 @@ from .. import notify
 from .. import settings as cfg
 from ..device import controller as c
 from ..device.pabotbase import PABotBase
-from ..hunt.runner import Hunter, Stats
+from ..hunt import profiles
+from ..hunt.runner import Hunter
 from ..paths import DATA
 from ..vision.capture import Capture
 from ..vision.detectors import classify
@@ -113,7 +114,10 @@ class App:
         self.hunter: Hunter | None = None
         self.thread: threading.Thread | None = None
         self.stop_evt: threading.Event | None = None
-        self.status = {"phase": None, "state": None}
+        self.status = {"phase": None, "state": None, "calibration": None}
+        self.profile = profiles.current(self.settings.get("profile"))
+        if self.settings.get("profile") != self.profile.id:
+            self.settings = cfg.save({**self.settings, "profile": self.profile.id})
         self.last_stop: dict | None = None
         self.encounters = collections.deque(maxlen=50)
         self.session_times: list[float] = []
@@ -278,7 +282,9 @@ class App:
         self.last_stop = None
         self.session_times = []
         self.stop_evt = threading.Event()
-        self.hunter = Hunter(s["port"], self.on_event, max_encounters=s["max_encounters"] or None,
+        self.profile = profiles.current(self.profile.id)     # pick up edits made while stopped
+        self.hunter = Hunter(s["port"], self.profile, s["camp_slot"], self.on_event,
+                             max_encounters=s["max_encounters"] or None,
                              save_clip=s["save_clip"], switch_capture=s["switch_capture"])
 
         def run():
@@ -293,7 +299,38 @@ class App:
             self.thread = threading.Thread(target=run, daemon=True)
             self.thread.start()
         notify.send(s["discord_webhook"], "Caza iniciada",
-                    f"Método del campamento. Encuentros hasta ahora: {Stats().data['encounters']}.")
+                    f"{self.profile.name}. Encuentros hasta ahora: {self.profile.encounters}."
+                    + ("" if self.profile.timings else " Primero calibra con 5 encuentros normales."))
+        return True, "ok"
+
+    # ------------------------------------------------------------------ profiles
+    def profile_list(self) -> list[dict]:
+        return [p.summary() for p in profiles.all_profiles()]
+
+    def select_profile(self, profile_id: str) -> tuple[bool, str]:
+        if self.running:
+            return False, "Para la caza antes de cambiar de perfil."
+        try:
+            self.profile = profiles.Profile.load(profile_id)
+        except (ValueError, OSError, TypeError):
+            return False, "Ese perfil no existe."
+        self.settings = cfg.save({**self.settings, "profile": self.profile.id})
+        return True, "ok"
+
+    def new_profile(self, name: str, target: str) -> tuple[bool, str]:
+        if self.running:
+            return False, "Para la caza antes de crear un perfil."
+        prof = profiles.create(name, target)
+        return self.select_profile(prof.id)
+
+    def recalibrate(self) -> tuple[bool, str]:
+        """Forget the profile's timings: the next 5 normal encounters measure them again."""
+        if self.running:
+            return False, "Para la caza antes de recalibrar."
+        self.profile.timings = None
+        self.profile.calibrated = None
+        self.profile.save()
+        log.info("profile %s: calibration cleared", self.profile.id)
         return True, "ok"
 
     def stop(self):
@@ -303,12 +340,16 @@ class App:
     def on_event(self, kind, data):
         s = self.settings
         if kind == "status":
-            self.status = {"phase": data["phase"], "state": data["state"]}
+            self.status = {"phase": data["phase"], "state": data["state"],
+                           "calibration": data.get("calibration")}
+        elif kind == "calibrated":
+            notify.send(s["discord_webhook"], "Perfil calibrado",
+                        f"{self.profile.name}: tiempos medidos en 5 encuentros normales. Ya caza en serio.")
         elif kind == "encounter":
             r = data["result"]
             now = time.time()
             self.session_times.append(now)
-            rec = {"n": data["n"], "time": dt.datetime.now().strftime("%H:%M:%S"),
+            rec = {"n": data["n"], "profile": self.profile.id, "time": dt.datetime.now().strftime("%H:%M:%S"),
                    "date": dt.date.today().isoformat(), "flee": r.flee,
                    "sparkle": round(r.max_sparkle, 2), "pa_alpha": round(r.verdict.alpha, 2),
                    "gap": round(r.timings["gap"], 3) if "gap" in r.timings else None,
@@ -324,7 +365,7 @@ class App:
         elif kind == "stop":
             self.last_stop = {"kind": data["kind"], "reason": data["reason"], "clip": data["clip"],
                               "time": dt.datetime.now().strftime("%H:%M:%S")}
-            total = Stats().data["encounters"]
+            total = self.profile.encounters
             snap = data.get("snapshot")
             small = None
             if snap:
@@ -364,7 +405,9 @@ class App:
             "running": self.running,
             "phase": self.status["phase"] if self.running else None,
             "screen": self.status["state"] if self.running else None,
-            "encounters": Stats().data["encounters"],
+            "encounters": self.profile.encounters,
+            "profile": self.profile.summary(),
+            "calibration": self.status["calibration"] if self.running else None,
             "session": len(self.session_times),
             "rate": self.rate_text(),
             "last_stop": self.last_stop,

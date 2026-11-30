@@ -53,7 +53,8 @@ function render(s) {
   renderOdds(s);
   const phase = $("phase");
   if (s.running) {
-    phase.textContent = PHASES[s.phase] || "Arrancando";
+    const cal = s.calibration ? `Calibrando ${s.calibration[0]}/${s.calibration[1]} · ` : "";
+    phase.textContent = cal + (PHASES[s.phase] || "Arrancando");
     phase.classList.add("on");
   } else {
     phase.textContent = "Parado";

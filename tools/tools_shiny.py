@@ -21,6 +21,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   #
 
 from sojhunter.vision import detectors as d
 from sojhunter.hunt import encounter as enc
+from sojhunter.hunt.profiles import Calibration
 from sojhunter.vision import shiny
 
 
@@ -66,6 +67,7 @@ def main():
     starts = find_battle_starts(args.video)
     print(f"{len(starts)} battle starts: {', '.join(f'{s:.2f}' for s in starts)}\n")
     allt = {}
+    cal = Calibration(needed=len(starts))
     for n, t0 in enumerate(starts, 1):
         e = enc.Encounter(t0)
         best = (0.0, None)
@@ -77,6 +79,10 @@ def main():
         print(f"#{n} at {t0:7.2f}s  {r.summary()}")
         for k, v in r.timings.items():
             allt.setdefault(k, []).append(v)
+        if r.flee:
+            problem = cal.add(r.timings)
+            if problem:
+                print("   calibration:", problem)
         if r.best_sparkle_t is not None:
             for t, img in frames(args.video, 60, 1920, 1080, start=r.best_sparkle_t, dur=0.02):
                 s = shiny.sparkles(img)
@@ -90,6 +96,8 @@ def main():
         print("\ninterval      mean    min    max")
         for k, v in allt.items():
             print(f"{k:12s} {statistics.mean(v):5.2f}  {min(v):5.2f}  {max(v):5.2f}")
+    if cal.samples:
+        print("\nprofile timings a calibration on these would store:", cal.baseline())
 
 
 if __name__ == "__main__":

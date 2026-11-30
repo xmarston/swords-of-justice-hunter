@@ -11,9 +11,10 @@ from dataclasses import dataclass, field
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
 from sojhunter.hunt import brain as b  # noqa: E402
-from sojhunter.vision.detectors import XMENU_SLOTS, State  # noqa: E402
+from sojhunter.vision.detectors import State  # noqa: E402
 
 CAMP_ITEMS = ("toys", "cooking", "leave")
+CAMP, OPTIONS = 9, 8          # the game's default X menu layout
 BATTLE_ITEMS = ("fight", "pokemon", "bag", "run")
 FPS = 60
 
@@ -33,9 +34,10 @@ class FakeResult:
 
 
 class FakeGame:
-    def __init__(self, screen="overworld", xcursor="camp"):
+    def __init__(self, screen="overworld", xcursor=CAMP, camp=CAMP, options=OPTIONS):
         self.screen = screen
         self.xcursor = xcursor
+        self.camp, self.options = camp, options
         self.script = []          # [(until_t, screen)], then self.after
         self.after = screen
         self.ignore = 0           # presses to ignore
@@ -74,21 +76,20 @@ class FakeGame:
         if name == "overworld" and key == "X":
             self.screen = f"xmenu:{self.xcursor}"
         elif name == "xmenu":
-            i = XMENU_SLOTS.index(det)
-            r, c = divmod(i, 5)
+            r, c = divmod(int(det), 5)
             if key in ("UP", "DOWN", "LEFT", "RIGHT"):
                 r = max(0, min(1, r + {"UP": -1, "DOWN": 1}.get(key, 0)))
                 c = max(0, min(4, c + {"LEFT": -1, "RIGHT": 1}.get(key, 0)))
-                self.xcursor = XMENU_SLOTS[r * 5 + c]
+                self.xcursor = r * 5 + c
                 self.screen = f"xmenu:{self.xcursor}"
             elif key == "B":
                 self.screen = "overworld"
-            elif key == "A" and det == "camp":
+            elif key == "A" and det == str(self.camp):
                 self.play(t, [(3.4, "black"), (1.5, "other")], "camp")
-            elif key == "A" and det == "options":
+            elif key == "A" and det == str(self.options):
                 self.screen = "options"
         elif name == "options" and key == "B":
-            self.screen = "xmenu:options"
+            self.screen = f"xmenu:{self.options}"
         elif name == "camp" and key == "X":
             self.screen = "camp_menu:toys"
         elif name == "camp_menu":
@@ -125,8 +126,8 @@ class FakeGame:
 
 
 def simulate(game, results=None, max_counted=3, limit=600.0):
-    """Returns (counted, stops, presses_during_battle)."""
-    brain = b.Brain()
+    """Returns (counted, stops, brain, game)."""
+    brain = b.Brain(camp_slot=game.camp)
     results = list(results or [])
     counted, stops = 0, []
     t = 0.0
@@ -174,17 +175,17 @@ def test_normal_cycles():
 
 
 def test_start_in_options_menu():
-    counted, stops, *_ = simulate(FakeGame("options", xcursor="options"))
+    counted, stops, *_ = simulate(FakeGame("options", xcursor=OPTIONS))
     assert counted == 3 and not stops
 
 
 def test_cursor_left_on_trainer_card():
-    counted, stops, *_ = simulate(FakeGame(xcursor="trainer_card"))
+    counted, stops, *_ = simulate(FakeGame(xcursor=7))
     assert counted == 3 and not stops
 
 
 def test_start_in_camp_and_in_camp_menu():
-    for screen in ("camp", "camp_menu:cooking", "xmenu:pokedex"):
+    for screen in ("camp", "camp_menu:cooking", "xmenu:0"):
         counted, stops, *_ = simulate(FakeGame(screen))
         assert counted == 3 and not stops, screen
 
@@ -263,6 +264,13 @@ def test_slow_verdict_still_flees():
     g.judge_delay = 9.9
     counted, stops, *_ = simulate(g)
     assert counted == 3 and not stops, stops
+
+
+def test_camp_in_another_slot():
+    # Players can rearrange the X menu: Camp in the top row, cursor starting far from it.
+    for camp, start in ((2, 9), (0, 5), (5, 4)):
+        counted, stops, brain, game = simulate(FakeGame(xcursor=start, camp=camp, options=8 if camp != 8 else 7))
+        assert counted == 3 and not stops, (camp, start, stops)
 
 
 if __name__ == "__main__":
