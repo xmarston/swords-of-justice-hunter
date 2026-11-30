@@ -23,6 +23,7 @@ from .state import DEFAULT_PORT, App
 from .window import open_window, port_in_use, wait_listening
 
 log = logging.getLogger("app")
+REUSE_WAIT = 2.5      # seconds to listen for an open window (it polls every second) before opening one
 
 
 def main():
@@ -70,7 +71,15 @@ def main():
         if args.no_window:
             while True:
                 time.sleep(1)
-        open_window(url)
+        # A window left open by an earlier run keeps polling this port: reuse it instead of
+        # stacking a new window on top every time the app starts.
+        listening = time.monotonic()
+        while time.monotonic() - listening < REUSE_WAIT and app.last_seen <= listening:
+            time.sleep(0.1)
+        if app.last_seen > listening:
+            log.info("a window from an earlier run is still open: using it")
+        else:
+            open_window(url)
         # msedge.exe hands the window to another process and exits at once, so its handle
         # says nothing.  The page tells us when it closes (beacon) and polls every second;
         # quit when it said goodbye and did not come back (a reload polls again at once),
