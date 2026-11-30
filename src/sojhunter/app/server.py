@@ -11,7 +11,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 from .. import APP_NAME, i18n, notify
 from .. import settings as cfg
 from ..i18n import t
-from ..paths import UI
+from ..paths import CLIPS, UI
 from ..vision.capture import list_capture_devices
 from .state import App
 
@@ -27,6 +27,13 @@ def make_server(app: App) -> Flask:
     @web.get("/ui/<path:name>")
     def static_files(name):
         return send_from_directory(UI, name)
+
+    @web.get("/clips/<name>")
+    def clip(name):
+        # Only the app's own clips: a plain file name, no folders.
+        if not name.endswith(".mp4") or "/" in name or "\\" in name or not (CLIPS / name).is_file():
+            return Response(status=404)
+        return send_from_directory(CLIPS, name, mimetype="video/mp4")
 
     @web.get("/favicon.ico")
     def favicon():
@@ -71,7 +78,7 @@ def make_server(app: App) -> Flask:
         for k in ("port", "capture"):
             if k in body and not app.running:
                 new[k] = str(body[k])
-        for k in ("beep", "save_clip", "switch_capture", "lan", "setup_done"):
+        for k in ("beep", "save_clip", "switch_capture", "lan", "setup_done", "near_miss_clips"):
             if k in body:
                 new[k] = bool(body[k])
         if "camp_slot" in body and not app.running:
@@ -89,6 +96,15 @@ def make_server(app: App) -> Flask:
                 except (TypeError, ValueError):
                     v = None
                 new[k] = v if v and v > 0 else (None if k == "max_encounters" else 0)
+        if "near_miss_at" in body:
+            lo, hi = cfg.NEAR_MISS_RANGE
+            try:
+                v = round(float(body["near_miss_at"]), 2)
+            except (TypeError, ValueError):
+                v = -1.0
+            if not lo <= v <= hi:
+                return jsonify({"ok": False, "message": t("settings.near_miss_range", low=lo, high=hi)}), 400
+            new["near_miss_at"] = v
         if "discord_webhook" in body:
             wh = str(body["discord_webhook"]).strip()
             if wh and not wh.startswith("https://discord.com/api/webhooks/"):
@@ -106,6 +122,7 @@ def make_server(app: App) -> Flask:
             app.hunter.save_clip = app.settings["save_clip"]
             app.hunter.switch_capture = app.settings["switch_capture"]
             app.hunter.max_encounters = app.settings["max_encounters"] or None
+            app.hunter.near_miss_at = cfg.near_miss_at(app.settings)
         if capture_changed:
             threading.Thread(target=app.restart_capture, daemon=True).start()
         return jsonify({"ok": True})

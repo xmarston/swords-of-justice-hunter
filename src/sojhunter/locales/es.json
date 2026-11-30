@@ -32,6 +32,7 @@
   "profile.stop_first_recalibrate": "Para la caza antes de recalibrar.",
   "profile.calibration_unsteady": "calibración inestable: {timing} {value}s frente a {median}s en las demás. Comprueba que no haya cambiado nada más (Pokémon de cabeza, clima).",
   "settings.camp_range": "La posición de Campamento va de 0 a 9.",
+  "settings.near_miss_range": "El umbral de vídeos «casi shiny» va de {low} a {high}.",
   "settings.bad_webhook": "Eso no parece un webhook de Discord.",
   "settings.bad_language": "Idioma no válido.",
   "discord.test_title": "Prueba de {app}",

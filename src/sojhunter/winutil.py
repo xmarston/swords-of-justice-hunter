@@ -8,6 +8,8 @@ import subprocess
 # Console programs (ffmpeg) open a console window when the app itself has none.
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 ABOVE_NORMAL = getattr(subprocess, "ABOVE_NORMAL_PRIORITY_CLASS", 0)
+# Background work (near-miss clips) must never take CPU from the hunt.
+IDLE = getattr(subprocess, "IDLE_PRIORITY_CLASS", 0)
 
 
 def above_normal_priority() -> bool:

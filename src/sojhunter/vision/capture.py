@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 from ..paths import ffmpeg
-from ..winutil import ABOVE_NORMAL, NO_WINDOW
+from ..winutil import ABOVE_NORMAL, IDLE, NO_WINDOW
 
 
 def list_capture_devices() -> list[str]:
@@ -31,6 +31,20 @@ def list_capture_devices() -> list[str]:
     except Exception:  # noqa: BLE001
         return []
     return [line.split('"')[1] for line in out.splitlines() if "(video)" in line and '"' in line]
+
+
+def encode_clip(data: bytes, path, background: bool = False) -> bool:
+    """Write concatenated 30 fps JPEGs to an .mp4. In the background: idle priority, 4 threads."""
+    if not data:
+        return False
+    cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", "30",
+           "-c:v", "mjpeg", "-i", "pipe:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+           "-pix_fmt", "yuv420p", *(["-threads", "4"] if background else []), str(path)]
+    flags = NO_WINDOW | (IDLE if background else 0)
+    try:
+        return subprocess.run(cmd, input=data, creationflags=flags).returncode == 0
+    except OSError:
+        return False
 
 
 class Capture:
@@ -126,18 +140,19 @@ class Capture:
             if q in self._subs:
                 self._subs.remove(q)
 
+    def frames_since(self, t0: float) -> bytes:
+        """The rolling buffer's JPEGs from monotonic time t0 on (at most its last 20 s)."""
+        with self.cond:
+            items = list(self.history)
+        return b"".join(j for t, j in items if t >= t0)
+
     def save_clip(self, path, seconds: float = 20.0) -> bool:
         """Write the last `seconds` of the rolling buffer to an .mp4 (30 fps)."""
         with self.cond:
-            items = list(self.history)
-        if not items:
+            last = self.history[-1][0] if self.history else None
+        if last is None:
             return False
-        cutoff = items[-1][0] - seconds
-        data = b"".join(j for t, j in items if t >= cutoff)
-        cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", "30",
-               "-c:v", "mjpeg", "-i", "pipe:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-               "-pix_fmt", "yuv420p", str(path)]
-        return subprocess.run(cmd, input=data, creationflags=NO_WINDOW).returncode == 0
+        return encode_clip(self.frames_since(last - seconds), path)
 
     # -- access --
     def latest_jpeg(self) -> tuple[int, float, bytes | None]:

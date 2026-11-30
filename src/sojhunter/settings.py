@@ -7,6 +7,7 @@ import json
 from .paths import DATA
 
 PATH = DATA / "settings.json"
+NEAR_MISS_RANGE = (0.3, 0.95)   # below 0.3 every encounter counts; from 1.0 the hunt stops anyway
 
 DEFAULTS = {
     "port": "",                 # serial port of the ESP32, chosen in the app
@@ -22,6 +23,8 @@ DEFAULTS = {
     "language": "",             # "" = the system language, else "es" or "en"
     "discord_every": 0,         # also post a progress message every N encounters (0 = never)
     "setup_done": False,        # the first-run page has been completed
+    "near_miss_clips": True,    # keep a clip of normal encounters whose sparkles came close
+    "near_miss_at": 0.8,        # ...from this sparkle score (the hunt stops at 1.0)
 }
 
 
@@ -33,6 +36,18 @@ def load() -> dict:
         except (ValueError, OSError):
             pass
     return data
+
+
+def near_miss_at(s: dict) -> float | None:
+    """Sparkle score from which a normal encounter's clip is kept, or None when that is off."""
+    if not s.get("near_miss_clips"):
+        return None
+    try:
+        v = float(s.get("near_miss_at"))
+    except (TypeError, ValueError):
+        v = DEFAULTS["near_miss_at"]
+    lo, hi = NEAR_MISS_RANGE
+    return min(max(v, lo), hi)
 
 
 def save(data: dict) -> dict:

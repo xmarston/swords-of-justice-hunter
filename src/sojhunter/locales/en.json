@@ -32,6 +32,7 @@
   "profile.stop_first_recalibrate": "Stop the hunt before recalibrating.",
   "profile.calibration_unsteady": "calibration not steady: {timing} {value}s vs {median}s in the others. Check that nothing else changed (lead Pokémon, weather).",
   "settings.camp_range": "The Camp position goes from 0 to 9.",
+  "settings.near_miss_range": "The near-miss clip threshold goes from {low} to {high}.",
   "settings.bad_webhook": "That doesn't look like a Discord webhook.",
   "settings.bad_language": "Invalid language.",
   "discord.test_title": "{app} test",

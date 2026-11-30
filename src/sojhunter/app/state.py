@@ -306,7 +306,8 @@ class App:
         self.profile = profiles.current(self.profile.id)     # pick up edits made while stopped
         self.hunter = Hunter(s["port"], self.profile, s["camp_slot"], self.on_event,
                              max_encounters=s["max_encounters"] or None,
-                             save_clip=s["save_clip"], switch_capture=s["switch_capture"])
+                             save_clip=s["save_clip"], switch_capture=s["switch_capture"],
+                             near_miss_at=cfg.near_miss_at(s))
 
         def run():
             try:
@@ -379,6 +380,8 @@ class App:
                    "sparkle": round(r.max_sparkle, 2), "pa_alpha": round(r.verdict.alpha, 2),
                    "gap": round(r.timings["gap"], 3) if "gap" in r.timings else None,
                    "reasons": r.reasons}
+            if data.get("clip"):
+                rec["clip"] = data["clip"]
             self.encounters.append(rec)
             DATA.mkdir(parents=True, exist_ok=True)
             with HISTORY.open("a", encoding="utf-8") as f:
