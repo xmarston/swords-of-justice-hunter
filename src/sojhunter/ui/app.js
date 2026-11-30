@@ -104,6 +104,7 @@ function render(s) {
   $("padText").textContent = pad.text;
   $("padText").closest(".pad-status").className = "pad-status " + lvl;
   $("checkPad").disabled = s.running || pad.level === "checking";
+  renderPadHelp(s, pad);
   $("dotCap").className = "dot " + (s.capture_ok ? "ok" : "bad");
 
   const tag = $("screenTag");
@@ -164,6 +165,23 @@ function renderHunt(s) {
 }
 
 let bannerDismissed = null;
+// Controller help: design option 1. When the ESP32 answers but the Switch doesn't see it,
+// the one-line status turns into the steps that fix it; it goes away once the pad is back.
+// A check takes a few seconds: the card stays up meanwhile instead of flickering away.
+const PAD_HELP_KEYS = ["pad.not_seen", "pad.reset_failed"];
+let padHelpShown = false;
+
+function renderPadHelp(s, pad) {
+  const checking = pad.level === "checking";
+  const show = !s.running && (PAD_HELP_KEYS.includes(pad.key) || (checking && padHelpShown));
+  padHelpShown = show;
+  $("padHelp").hidden = !show;
+  $("padText").closest(".pad-status").hidden = show;
+  if (show) $("padHelpIntro").textContent = T("pad.help_intro", { port: pad.port || "" });
+  $("padHelpCheck").disabled = checking;
+  $("padHelpCheck").textContent = T(checking ? "ui.checking" : "pad.help_check");
+}
+
 function renderBanner(s) {
   const b = s.last_stop;
   const banner = $("banner");
@@ -668,10 +686,10 @@ for (const id of ["retryCap", "setupRetryCap"]) {
   });
 }
 
-for (const id of ["checkPad", "setupCheckPad"]) {
+for (const id of ["checkPad", "setupCheckPad", "padHelpCheck"]) {
   $(id).addEventListener("click", async () => {
     $(id).disabled = true;
-    $(id === "checkPad" ? "padText" : "setupPadText").textContent = T("ui.checking");
+    $(id === "setupCheckPad" ? "setupPadText" : "padText").textContent = T("ui.checking");
     await api("/api/check-pad");
     setTimeout(poll, 300);
   });

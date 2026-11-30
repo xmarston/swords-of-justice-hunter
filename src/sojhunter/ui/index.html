@@ -106,6 +106,18 @@
         <span id="padText" class="grow" data-i18n="pad.checking">Comprobando el mando…</span>
         <button id="checkPad" class="btn small" type="button" data-i18n="ui.check">Comprobar</button>
       </div>
+      <!-- Controller help: design option 1 (the steps replace the one-line status in place). -->
+      <div id="padHelp" class="pad-help" aria-live="polite" hidden>
+        <strong data-i18n="pad.help_title">La Switch no ve el mando</strong>
+        <span id="padHelpIntro"></span>
+        <ol>
+          <li><strong data-i18n="pad.help_step1">Quita el cable USB del ESP32 y vuelve a conectarlo.</strong> <span class="muted" data-i18n="pad.help_step1_more">Es lo que lo arregla casi siempre. Espera 5 s y pulsa Comprobar.</span></li>
+          <li data-i18n="pad.help_step2">Mira que la Switch esté encendida y en el juego, no dormida (si la capturadora dice «No Signal», está dormida).</li>
+          <li data-i18n="pad.help_step3">En la Switch: Ajustes de la consola → Mandos y accesorios (Mandos y sensores en la Switch 1) → «Comunicación por cable del mando Pro»: activada.</li>
+          <li data-i18n="pad.help_step4">Cierra SerialPrograms u otro programa que use el puerto.</li>
+        </ol>
+        <button id="padHelpCheck" class="btn small warn" type="button" data-i18n="pad.help_check">Ya está, comprobar</button>
+      </div>
       <label><span data-i18n="ui.capture">Capturadora</span>
         <select id="capture" name="capture"></select>
       </label>
