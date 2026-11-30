@@ -27,6 +27,8 @@ import hashlib
 import http.client
 import json
 import logging
+import os
+import pathlib
 import posixpath
 import re
 import shutil
@@ -42,7 +44,6 @@ from sojhunter.i18n import t
 from sojhunter.paths import DATA, FROZEN, HOME
 
 if TYPE_CHECKING:
-    import pathlib
     from collections.abc import Callable
 
 log = logging.getLogger(__name__)
@@ -58,7 +59,13 @@ MAX_SIZE: Final = 600 * 1024 * 1024  # bytes; the 0.4 zips are ~140 MB
 CHUNK: Final = 1 << 20
 DOWNLOAD_TIMEOUT: Final = 30.0  # seconds without data before the download gives up
 SWAP_TIMEOUT: Final = 60  # seconds the script retries a file still in use
-POWERSHELL: Final = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+POWERSHELL: Final = str(
+    pathlib.Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    / "System32"
+    / "WindowsPowerShell"
+    / "v1.0"
+    / "powershell.exe"
+)
 
 
 class Asset(TypedDict):
@@ -191,15 +198,18 @@ $err = $null
 try {
     if (Test-Path -LiteralPath $Backup) { Remove-Item -LiteralPath $Backup -Recurse -Force }
     New-Item -ItemType Directory -Path $Backup | Out-Null
-    foreach ($item in @(Get-ChildItem -LiteralPath $AppHome -Force)) {
-        if ($item.Name -eq "data") { continue }
-        Move-Retrying $item.FullName (Join-Path $Backup $item.Name) $deadline
-        $moved.Add($item.Name)
+    # Only what the new version brings is replaced: data and anything else kept in the
+    # folder stay where they are.
+    $names = @(Get-ChildItem -LiteralPath $Staged -Force | Where-Object { $_.Name -ne "data" } | ForEach-Object { $_.Name })
+    foreach ($n in $names) {
+        $old = Join-Path $AppHome $n
+        if (-not (Test-Path -LiteralPath $old)) { continue }
+        Move-Retrying $old (Join-Path $Backup $n) $deadline
+        $moved.Add($n)
     }
-    foreach ($item in @(Get-ChildItem -LiteralPath $Staged -Force)) {
-        if ($item.Name -eq "data") { continue }
-        Move-Retrying $item.FullName (Join-Path $AppHome $item.Name) $deadline
-        $placed.Add($item.Name)
+    foreach ($n in $names) {
+        Move-Retrying (Join-Path $Staged $n) (Join-Path $AppHome $n) $deadline
+        $placed.Add($n)
     }
     $ok = $true
     Note "swapped $($placed.Count) entries"
@@ -359,7 +369,17 @@ class SelfUpdater:
         return True, ""
 
     def cancel(self) -> None:
+        """Stop the download; the strip goes back to offering the update."""
         self._cancel.set()
+
+    def _cancelled(self) -> bool:
+        """True (and the job forgotten) if the download was cancelled."""
+        if not self._cancel.is_set():
+            return False
+        log.info("update cancelled")
+        with self._lock:
+            self.job = None
+        return True
 
     def dismiss(self) -> None:
         """Forget a finished or failed job (the strip's ✕)."""
@@ -385,7 +405,7 @@ class SelfUpdater:
             log.exception("update to %s failed", version)
             self._fail(t("update.err_download", error=e))
             return
-        if self.job and self.job["phase"] == "failed":
+        if self.job is None or self.job["phase"] == "failed" or self._cancelled():
             return
         ok, message = ready()
         if not ok:
@@ -409,8 +429,7 @@ class SelfUpdater:
             zip_path.open("wb") as out,
         ):
             while chunk := r.read(CHUNK):
-                if self._cancel.is_set():
-                    self._fail(t("update.err_cancelled"))
+                if self._cancelled():
                     return
                 done += len(chunk)
                 if done > asset["size"]:

@@ -285,7 +285,6 @@
   "update.err_no_digest": "GitHub gives no digest for the file, so it won't install itself: download it by hand.",
   "update.err_digest": "The downloaded file doesn't match GitHub's.",
   "update.err_zip": "The zip doesn't hold the app.",
-  "update.err_cancelled": "Download cancelled.",
   "update.err_download": "Could not download: {error}",
   "update.err_launch": "Could not start the installer: {error}",
   "update.err_swap": "Could not swap the files ({error}). The previous version is back.",

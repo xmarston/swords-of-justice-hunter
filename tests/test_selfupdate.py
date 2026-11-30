@@ -276,6 +276,37 @@ def test_a_refused_hand_over_ends_as_failed(tmp_path, monkeypatch):
     assert not u.busy
 
 
+def test_cancel_during_the_download_goes_back_to_the_offer(tmp_path, monkeypatch):
+    u, _ = updater(tmp_path, monkeypatch)
+    asset = u._fetch("9.9.9")
+    u._fetch = lambda _v: (u.cancel(), asset)[1]  # cancelled before the first chunk
+    ready: list[int] = []
+    u.begin(INFO, lambda: (ready.append(1) or True, ""))
+    deadline = time.monotonic() + 5
+    while u.job is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert u.job is None
+    assert ready == []
+
+
+def test_cancel_after_the_last_chunk_still_stops_the_restart(tmp_path, monkeypatch):
+    u, _ = updater(tmp_path, monkeypatch)
+    real_unpack = selfupdate.unpack
+
+    def unpack_then_cancel(zip_path, dest):
+        real_unpack(zip_path, dest)
+        u.cancel()
+
+    monkeypatch.setattr(selfupdate, "unpack", unpack_then_cancel)
+    ready: list[int] = []
+    u.begin(INFO, lambda: (ready.append(1) or True, ""))
+    deadline = time.monotonic() + 5
+    while u.job is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert u.job is None
+    assert ready == []
+
+
 def test_begin_refuses_from_source_without_a_release_or_twice(tmp_path, monkeypatch):
     u, _ = updater(tmp_path, monkeypatch)
     u.portable = False
@@ -442,6 +473,7 @@ def two_versions(tmp_path: pathlib.Path) -> pathlib.Path:
     make_version(home, "old")
     (home / "data").mkdir()
     (home / "data" / "settings.json").write_text("mine")
+    (home / "my notes.txt").write_text("the user's own file")
     make_version(home / "data" / "update" / "new", "new")
     return home
 
@@ -463,6 +495,8 @@ def test_the_swap_moves_the_new_version_in_and_keeps_data(two_versions, monkeypa
     previous = home / "data" / "update" / "previous"
     assert (previous / EXE).read_text() == "old"
     assert not (previous / "data").exists()
+    assert (home / "my notes.txt").read_text() == "the user's own file"
+    assert not (previous / "my notes.txt").exists()
 
 
 @needs_windows

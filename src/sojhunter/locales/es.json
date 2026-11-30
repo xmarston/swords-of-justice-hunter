@@ -285,7 +285,6 @@
   "update.err_no_digest": "GitHub no da la huella del archivo, así que no se instala sola: descárgala a mano.",
   "update.err_digest": "El archivo descargado no coincide con el de GitHub.",
   "update.err_zip": "El zip no trae la app dentro.",
-  "update.err_cancelled": "Descarga cancelada.",
   "update.err_download": "No se pudo descargar: {error}",
   "update.err_launch": "No se pudo lanzar el instalador: {error}",
   "update.err_swap": "No se pudieron cambiar los archivos ({error}). Se ha vuelto a la versión anterior.",
