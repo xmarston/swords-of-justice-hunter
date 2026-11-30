@@ -50,6 +50,7 @@ HISTORY = DATA / "encounters.jsonl"
 DEFAULT_PORT = 8765
 RESUME_WAIT = 15.0  # seconds from the A on HUIR until the map must be back
 RESUME_POLL = 0.25
+REVIEW_STOP_KINDS = frozenset({"shiny", "check"})  # stops left on screen for the user
 MANUAL_IDLE_CLOSE = 15.0  # seconds without a manual press before the port is released
 MANUAL_READY_TIMEOUT = 3.0  # seconds the console may take to accept the manual pad
 WATCH_INTERVAL = 2.0  # seconds between looks at the controller's port
@@ -372,6 +373,12 @@ class App:
     def running(self) -> bool:
         thread = self.thread
         return bool(thread and thread.is_alive())
+
+    @property
+    def awaiting_review(self) -> bool:
+        """A possible shiny (or an odd encounter) is on screen for the user to check."""
+        stop = self.last_stop
+        return bool(stop and stop["kind"] in REVIEW_STOP_KINDS)
 
     def start(self) -> tuple[bool, str]:
         """Start hunting. Only one hunt ever runs: a second call finds the first one."""

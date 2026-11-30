@@ -154,11 +154,13 @@ def exit_reason(app: App, now: float) -> str | None:
     msedge.exe hands the window to another process and exits at once, so its handle says
     nothing. The page tells us when it closes (a beacon) and polls every second: quit when
     it said goodbye and did not come back, or when nobody has looked for a long time
-    while no hunt is running.
+    while no hunt is running. A stop waiting for the user's check (a possible shiny)
+    keeps the app open, so its live view is still there when they come to look.
     """
     if app.bye_at and app.last_seen < app.bye_at and now - app.bye_at > BYE_GRACE:
         return "window closed"
-    if not app.running and now - app.last_seen > IDLE_QUIT:
+    idle = now - app.last_seen > IDLE_QUIT
+    if idle and not app.running and not app.awaiting_review:
         return "no window for 15 min and no hunt running"
     return None
 

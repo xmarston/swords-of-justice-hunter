@@ -373,11 +373,16 @@ def test_window_marks(app):
 
 
 def test_exit_reason():
-    app = types.SimpleNamespace(bye_at=None, last_seen=100.0, running=False)
+    app = types.SimpleNamespace(
+        bye_at=None, last_seen=100.0, running=False, awaiting_review=False
+    )
     assert main.exit_reason(app, 150.0) is None
     assert main.exit_reason(app, 100.0 + main.IDLE_QUIT + 1) is not None
     app.running = True
     assert main.exit_reason(app, 100.0 + main.IDLE_QUIT + 1) is None
+    app.running, app.awaiting_review = False, True  # a possible shiny is on screen
+    assert main.exit_reason(app, 100.0 + main.IDLE_QUIT + 1) is None
+    app.awaiting_review = False
     app.bye_at = 120.0
     assert main.exit_reason(app, 120.0 + main.BYE_GRACE - 1) is None
     assert main.exit_reason(app, 120.0 + main.BYE_GRACE + 1) == "window closed"
@@ -594,6 +599,18 @@ def test_stop_event_records_and_alerts(events):
     assert events.stopped == [
         ("check", "odd", events.profile.encounters, b"s", "c.mp4")
     ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "review"),
+    [("shiny", True), ("check", True), ("user", False), ("error", False)],
+)
+def test_a_stop_to_check_keeps_the_app_open(events, kind, review):
+    assert not events.awaiting_review
+    events.on_event(
+        "stop", {"kind": kind, "reason": "r", "clip": None, "snapshot": None}
+    )
+    assert events.awaiting_review is review
 
 
 def test_a_failing_alert_does_not_lose_the_stop(events, caplog):
