@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from sojhunter import i18n
+from sojhunter import __version__, i18n
 from sojhunter import settings as cfg
 from sojhunter.app import server
 from sojhunter.i18n import t
@@ -393,3 +393,15 @@ def test_state_marks_the_window_as_seen(web, app):
     app.last_seen = 0.0
     web.get("/api/state", base_url=ORIGIN)
     assert app.last_seen > 0.0
+
+
+def test_the_page_asks_for_its_files_with_the_version(client):
+    r = client.get("/", base_url=ORIGIN)
+    assert r.status_code == 200
+    page = r.get_data(as_text=True)
+    assert server.VERSION_MARK not in page
+    for url in ("/ui/icon.png", "/favicon.ico", "/ui/app.css", "/ui/app.js"):
+        assert f"{url}?v={__version__}" in page
+    for url in (f"/ui/icon.png?v={__version__}", f"/favicon.ico?v={__version__}"):
+        with client.get(url, base_url=ORIGIN) as icon:
+            assert icon.status_code == 200
