@@ -82,8 +82,14 @@ Then create your first **hunt**: the Pokémon you are after and a name, for exam
   pick the Master Ball with ◀ ▶ while watching the live picture, and throws it with A once
   you confirm. It reads the screen before every press and refuses one that would land on the
   battle menu. Picking the ball is by hand for now.
-- **New versions**: the app asks GitHub for the latest release at start and once a day, and
-  shows a strip when there is a newer one. Settings > **Look for new versions** turns it off.
+- **New versions**: the app asks GitHub for the latest release at start, once a day and when
+  you open it again while it runs, and shows a strip when there is a newer one. Settings >
+  **Look for new versions** turns it off.
+- **Update and restart** in that strip downloads the release, checks it against the SHA-256
+  digest GitHub publishes, swaps the app's files and starts it again. `data` (settings,
+  hunts, clips) is never touched, and the old version waits in `data\update\previous`. It
+  is off while hunting or with a stop to check, and if a file can't be replaced the old
+  version comes back as it was.
 
 One hunt is the Pokémon you are after with one particular lead Pokémon. Keep a hunt per
 combination and switch between them from the card at the top.

@@ -82,8 +82,14 @@ Después crea tu primera **caza**: el Pokémon que buscas y un nombre, por ejemp
   elegir la Master Ball con ◀ ▶ mirando la imagen en directo y la lanza con A cuando lo
   confirmas. Lee la pantalla antes de cada pulsación y se niega si caería en el menú de
   combate. Por ahora la ball se elige a mano.
-- **Versiones nuevas**: la app pregunta a GitHub por la última release al arrancar y una vez al
-  día, y muestra una franja si hay una más nueva. Ajustes > **Buscar versiones nuevas** lo apaga.
+- **Versiones nuevas**: la app pregunta a GitHub por la última release al arrancar, una vez al
+  día y cuando la vuelves a abrir mientras está abierta, y muestra una franja si hay una más
+  nueva. Ajustes > **Buscar versiones nuevas** lo apaga.
+- **Actualizar y reiniciar**, en esa franja, descarga la release, la comprueba con la huella
+  SHA-256 que publica GitHub, cambia los archivos de la app y la vuelve a abrir. `data`
+  (ajustes, cazas, vídeos) no se toca, y la versión anterior queda en `data\update\previous`.
+  Está desactivado mientras cazas o con una parada por revisar, y si algún archivo no se puede
+  cambiar vuelve la versión anterior tal cual.
 
 Una caza es el Pokémon que buscas con un Pokémon concreto al frente de tu equipo. Ten una
 caza por combinación y cambia entre ellas desde la tarjeta de arriba.
