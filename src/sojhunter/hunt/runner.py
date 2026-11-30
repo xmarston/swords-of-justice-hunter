@@ -6,7 +6,7 @@ Runs the hunt: capture card -> screen state -> Brain -> controller.
 
 Events passed to on_event(kind, data):
     "status"     {"phase", "encounters", "state", "calibration"}
-    "encounter"  {"n", "result"}             every judged battle
+    "encounter"  {"n", "result", "clip"}     every judged battle (clip: near-miss video name)
     "calibrated" {"timings"}                 the profile has just been calibrated
     "stop"       {"kind", "reason", "clip", "recalibrate"}  the hunt has ended
 """
@@ -18,6 +18,7 @@ import datetime as dt
 import logging
 import os
 import queue
+import re
 import threading
 import time
 
@@ -27,7 +28,7 @@ import numpy as np
 from .. import i18n
 from ..device import controller as c
 from ..paths import CLIPS, LOGS
-from ..vision.capture import Capture
+from ..vision.capture import Capture, encode_clip
 from ..vision.detectors import classify
 from ..winutil import above_normal_priority
 from . import brain as b
@@ -54,6 +55,59 @@ def _sparkle_pool() -> cf.Executor:
 
 log = logging.getLogger("hunter")
 
+# Near misses: normal encounters whose sparkle score came close to the stop threshold. Their
+# battle intro is kept as a clip to see what raised the score (snow, the lead's own effects...).
+NEAR_MISS_KEEP = 30         # newest clips kept; older ones are deleted
+NEAR_MISS_LEAD = 1.0        # seconds of video before the white flash
+
+
+NEAR_MISS_RE = re.compile(r"^(\d{8})-(\d{6})-near-miss-(\d+)-(\d+\.\d+)\.mp4$")
+
+
+def near_miss_name(n: int, alpha: float) -> str:
+    return f"{dt.datetime.now():%Y%m%d-%H%M%S}-near-miss-{n}-{alpha:.2f}.mp4"
+
+
+def list_near_misses(folder) -> list[dict]:
+    """The finished near-miss clips, newest first: name, encounter number, score and time."""
+    out = []
+    for f in folder.glob("*-near-miss-*.mp4"):
+        m = NEAR_MISS_RE.match(f.name)
+        if not m:
+            continue        # e.g. one still being written (.partial.mp4)
+        d, t, n, score = m.groups()
+        out.append({"name": f.name, "n": int(n), "score": float(score),
+                    "time": f"{d[:4]}-{d[4:6]}-{d[6:]}T{t[:2]}:{t[2:4]}:{t[4:]}"})
+    return sorted(out, key=lambda c: c["name"], reverse=True)
+
+
+def prune_near_misses(folder, keep: int = NEAR_MISS_KEEP) -> list:
+    """Delete all but the newest `keep` near-miss clips (names start with their time)."""
+    done = sorted(f for f in folder.glob("*-near-miss-*.mp4") if NEAR_MISS_RE.match(f.name))
+    old = done[:-keep] if keep else []
+    for f in old:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    return old
+
+
+def _save_near_miss(data: bytes, path):
+    # Written under another name first, so a half-written clip is never listed or played.
+    part = path.with_name(path.stem + ".partial.mp4")
+    try:
+        if encode_clip(data, part, background=True):
+            part.replace(path)
+            log.info("near-miss clip saved: %s", path.name)
+        else:
+            log.warning("near-miss clip failed: %s", path.name)
+    except OSError as e:
+        log.warning("near-miss clip failed: %s: %s", path.name, e)
+    finally:
+        part.unlink(missing_ok=True)
+    prune_near_misses(path.parent)
+
 
 def _decode_small(jpg: bytes):
     return cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
@@ -61,7 +115,8 @@ def _decode_small(jpg: bytes):
 
 class Hunter:
     def __init__(self, port: str, profile: Profile, camp_slot: int = b.DEFAULT_CAMP_SLOT, on_event=None,
-                 max_encounters: int | None = None, save_clip: bool = True, switch_capture: bool = True):
+                 max_encounters: int | None = None, save_clip: bool = True, switch_capture: bool = True,
+                 near_miss_at: float | None = None):
         self.port = port
         self.profile = profile
         self.camp_slot = camp_slot
@@ -70,6 +125,7 @@ class Hunter:
         self.on_event = on_event or (lambda kind, data: None)
         self.max_encounters = max_encounters
         self.save_clip = save_clip
+        self.near_miss_at = near_miss_at     # None = keep no near-miss clips
         self.session = 0
         self.brain = b.Brain(camp_slot)
         self.latest_jpg: bytes | None = None   # for a live view
@@ -96,6 +152,16 @@ class Hunter:
             log.info("profile %s calibrated: %s", self.profile.id, self.profile.timings)
             self._emit("calibrated", timings=self.profile.timings)
             self.calibration = None
+
+    def _near_miss(self, cap: Capture, res, n: int, flash_t: float) -> str | None:
+        """Start saving the intro of a normal encounter that scored near a shiny. Returns its name."""
+        at = self.near_miss_at
+        if not (at and res.flee and res.max_sparkle >= at):
+            return None
+        name = near_miss_name(n, res.max_sparkle)
+        data = cap.frames_since(flash_t - NEAR_MISS_LEAD)
+        threading.Thread(target=_save_near_miss, args=(data, CLIPS / name), daemon=True).start()
+        return name
 
     def _emit(self, event, **data):
         try:
@@ -150,12 +216,13 @@ class Hunter:
                     if enc is not None:
                         if enc.feed(t, small, jpg=jpg):
                             res = enc.result()
-                            enc = None
+                            flash_t, enc = enc.t0, None
                             self.session += 1
                             self._calibrate(res)
                             n = self.profile.encounters + 1
                             log.info("encounter %d: %s", n, res.summary())
-                            self._emit("encounter", n=n, result=res)
+                            clip = self._near_miss(cap, res, n, flash_t)
+                            self._emit("encounter", n=n, result=res, clip=clip)
                             actions = self.brain.encounter_result(res, t, classify(small))
                             if actions:
                                 break

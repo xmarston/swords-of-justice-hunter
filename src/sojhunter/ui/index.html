@@ -278,13 +278,32 @@
       <p class="hint" data-i18n="odds.explain">Cada encuentro es independiente: lo que llevas no cambia la probabilidad del siguiente. La curva es la probabilidad de haberlo visto ya al llegar a ese número.</p>
     </section>
 
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>#</th><th data-i18n="ui.col_time">Hora</th><th data-i18n="ui.col_result">Resultado</th><th data-i18n="ui.col_sparkles">Chispas</th><th data-i18n="ui.col_gap">Hueco diálogos</th></tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
+    <div class="history">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>#</th><th data-i18n="ui.col_time">Hora</th><th data-i18n="ui.col_result">Resultado</th><th data-i18n="ui.col_sparkles">Chispas</th><th data-i18n="ui.col_gap">Hueco diálogos</th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+
+      <!-- Near misses: laid out on the design canvas first (option 2, "panel con sus vídeos"). -->
+      <section id="near" class="near" aria-label="Casi shiny" data-i18n-aria-label="near.aria">
+        <div class="near-head">
+          <h2 data-i18n="near.title">Casi shiny</h2>
+          <span id="nearCount" class="hint"></span>
+        </div>
+        <div class="near-opts">
+          <label class="check"><input id="near_miss_clips" name="near_miss_clips" type="checkbox"><span data-i18n="near.save">Guardar vídeo</span></label>
+          <label class="near-at"><span data-i18n="near.from">desde chispas</span>
+            <input id="near_miss_at" name="near_miss_at" class="field" type="number" min="0.3" max="0.95" step="0.05">
+          </label>
+        </div>
+        <p id="nearMsg" class="hint error" hidden></p>
+        <p class="hint" data-i18n="near.explain">Encuentros normales cuyas chispas se acercaron al umbral de parada (1,0). Sirven para ver qué las sube.</p>
+        <ul id="nearList" class="near-list"></ul>
+      </section>
     </div>
   </main>
 </div>
@@ -305,6 +324,19 @@
       <button class="btn small accent" type="submit" value="ok" data-i18n="hunt.create">Crear</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="nearPlayer" class="dialog wide" aria-labelledby="nearTitle">
+  <div class="player">
+    <div class="player-head">
+      <h2 id="nearTitle"></h2>
+      <button id="nearPrev" class="btn small icon" type="button" aria-label="Anterior" data-i18n-aria-label="near.prev"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2 L4 7 L9 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="nearNext" class="btn small icon" type="button" aria-label="Siguiente" data-i18n-aria-label="near.next"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2 L10 7 L5 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="nearClose" class="btn small icon" type="button" aria-label="Cerrar" data-i18n-aria-label="ui.close"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2 L12 12 M12 2 L2 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    </div>
+    <video id="nearVideo" controls autoplay muted playsinline></video>
+    <p id="nearNote" class="hint"></p>
+  </div>
 </dialog>
 
 <script src="/ui/app.js"></script>
