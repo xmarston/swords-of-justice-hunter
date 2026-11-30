@@ -177,6 +177,8 @@ def exit_reason(app: App, now: float) -> str | None:
     while no hunt is running. A stop waiting for the user's check (a possible shiny)
     keeps the app open, so its live view is still there when they come to look.
     """
+    if app.selfupdate.restart_now:
+        return "restarting into the new version"
     if app.bye_at and app.last_seen < app.bye_at and now - app.bye_at > BYE_GRACE:
         return "window closed"
     idle = now - app.last_seen > IDLE_QUIT
@@ -188,6 +190,7 @@ def exit_reason(app: App, now: float) -> str | None:
 def _run_app(port: int, *, no_window: bool) -> None:
     url = f"http://127.0.0.1:{port}/"
     app = App(port)
+    app.selfupdate.read_result()
     _background(app.ensure_capture)
     _background(app.watch_pad)
     _background(app.updates.run)
@@ -196,12 +199,15 @@ def _run_app(port: int, *, no_window: bool) -> None:
         if not wait_listening(port, LISTEN_TIMEOUT):
             log.error("server did not start listening on %s", port)
             return
-        if no_window:
-            while True:
+        reason: str | None
+        if no_window:  # no window to lose: only an update ends it
+            while not app.selfupdate.restart_now:
                 time.sleep(LOOP_PAUSE)
-        _show_window(app, url)
-        while not (reason := exit_reason(app, time.monotonic())):
-            time.sleep(LOOP_PAUSE)
+            reason = "restarting into the new version"
+        else:
+            _show_window(app, url)
+            while not (reason := exit_reason(app, time.monotonic())):
+                time.sleep(LOOP_PAUSE)
         log.info(reason)
     except KeyboardInterrupt:
         pass

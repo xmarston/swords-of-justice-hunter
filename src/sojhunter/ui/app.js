@@ -72,6 +72,7 @@ function say(id, text, kind) {
 
 // ---------------------------------------------------------------- render
 function render(s) {
+  if (reloadForNewVersion(s)) return;
   state = s;
   const setup = !s.settings.setup_done;
   $("setup").hidden = !setup;
@@ -186,18 +187,101 @@ function renderPadHelp(s, pad) {
 
 // New version notice: design option 2. Hidden while hunting so it never distracts; the ✕
 // hides it until the next version. The links come from the server, built from the tag.
+// Installing from it is "Actualizar sola", option 1: the button, then the progress and
+// the outcome in the same strip. The portable build only; from source it offers the zip.
 const GITHUB = "https://github.com/";
+const PAGE_VERSION = document.querySelector('meta[name="app-version"]').content;
+const UPDATE_BUSY = ["download", "verify", "restart"];
+const MB = 1024 * 1024;
+let updateMessage = "";  // why the last click on the button did nothing
+
+// The app restarted into another version while this window stayed open: load its page.
+function reloadForNewVersion(s) {
+  if (!s.version || s.version === PAGE_VERSION) return false;
+  const key = "reloaded-for-" + s.version;
+  try {
+    if (sessionStorage.getItem(key)) return false;  // once per version, never a loop
+    sessionStorage.setItem(key, "1");
+  } catch (e) { /* no storage: reload anyway */ }
+  location.reload();
+  return true;
+}
+
+function updateMode(s) {
+  const u = s.update;
+  const job = s.update_job;
+  if (job && UPDATE_BUSY.includes(job.phase)) return "busy";
+  if (job && (job.phase === "failed" || job.phase === "updated")) return job.phase;
+  const links = !!u && u.url.startsWith(GITHUB) && u.download.startsWith(GITHUB);
+  if (links && !s.running && s.settings.update_dismissed !== u.version) return "offer";
+  return null;
+}
 
 function renderUpdate(s) {
+  const mode = updateMode(s);
+  const bar = $("updateBar");
+  bar.hidden = !mode;
+  if (!mode) return;
   const u = s.update;
-  const show = !!u && !s.running && s.settings.update_dismissed !== u.version &&
-    u.url.startsWith(GITHUB) && u.download.startsWith(GITHUB);
-  $("updateBar").hidden = !show;
-  if (!show) return;
-  $("updateTitle").textContent = T("update.title", { version: u.version });
-  $("updateText").textContent = T("update.text", { current: u.current });
-  $("updateNotes").href = u.url;
-  $("updateGet").href = u.download;
+  const job = s.update_job;
+  const links = !!u && u.url.startsWith(GITHUB) && u.download.startsWith(GITHUB);
+  bar.classList.toggle("failed", mode === "failed");
+  $("updateDot").className = "dot " + (mode === "failed" ? "warn" : "ok");
+  const visible = {
+    updateNotes: mode === "offer",
+    updateInstall: mode === "offer" && s.self_update,
+    updateGet: mode === "offer" && !s.self_update,
+    updateCancel: mode === "busy" && job.phase === "download",
+    updateRetry: mode === "failed" && links && s.self_update,
+    updateManual: mode === "failed" && links,
+    updateHide: mode !== "busy",
+    updateProgress: mode === "busy",
+  };
+  for (const [id, on] of Object.entries(visible)) $(id).hidden = !on;
+  if (links) {
+    $("updateNotes").href = u.url;
+    $("updateGet").href = u.download;
+    $("updateManual").href = u.download;
+  }
+  let title = "";
+  let text = "";
+  if (mode === "offer") {
+    title = T("update.title", { version: u.version });
+    text = T("update.text", { current: u.current });
+  } else if (mode === "busy" && job.phase === "download") {
+    title = T("update.downloading", { version: job.version });
+    text = job.total ? T("update.progress", {
+      done: Math.round(job.done / MB), total: Math.round(job.total / MB),
+    }) : "";
+  } else if (mode === "busy" && job.phase === "verify") {
+    title = T("update.verifying");
+    text = T("update.verifying_text");
+  } else if (mode === "busy") {
+    title = T("update.restarting");
+    text = T("update.restarting_text");
+  } else if (mode === "failed") {
+    title = T("update.failed");
+    text = (job.error || "") + " " + T("update.kept", { current: s.version });
+  } else {
+    title = T("update.updated", { version: job.version });
+  }
+  $("updateTitle").textContent = title;
+  $("updateText").textContent = text;
+  const pct = mode === "busy" && job.phase === "download" && job.total
+    ? Math.min(100, (100 * job.done) / job.total) : 100;
+  $("updateFill").style.width = pct + "%";
+  const blocked = mode === "offer" && s.self_update ? s.update_blocked : null;
+  $("updateInstall").disabled = !!blocked;
+  const note = blocked || (mode === "offer" ? updateMessage : "");
+  $("updateBlocked").textContent = note || "";
+  $("updateBlocked").hidden = !note;
+}
+
+async function installUpdate() {
+  updateMessage = "";
+  const r = await api("/api/update/install");
+  if (!r.ok) updateMessage = r.message || T("ui.save_failed");
+  poll();
 }
 
 function renderBanner(s) {
@@ -831,10 +915,18 @@ for (const [id, name] of [["port", "port"], ["capture", "capture"], ["setupPort"
 for (const id of ["beep", "save_clip", "switch_capture", "lan", "check_updates"]) {
   $(id).addEventListener("change", (e) => saveSetting(id, e.target.checked));
 }
+$("updateInstall").addEventListener("click", installUpdate);
+$("updateRetry").addEventListener("click", installUpdate);
+$("updateCancel").addEventListener("click", () => api("/api/update/cancel").then(poll));
 $("updateHide").addEventListener("click", async () => {
+  $("updateBar").hidden = true;
+  if (state && state.update_job) {  // a finished or failed update: forget it
+    await api("/api/update/dismiss");
+    poll();
+    return;
+  }
   const u = state && state.update;
   if (!u) return;
-  $("updateBar").hidden = true;
   const r = await saveSetting("update_dismissed", u.version);
   if (r.ok) state.settings.update_dismissed = u.version;
 });

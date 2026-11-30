@@ -254,6 +254,20 @@ def _config_actions(web: Flask, app: App) -> None:
             return jsonify({"ok": False, "message": message}), 400
         return jsonify({"ok": True})
 
+    @web.post("/api/update/install")
+    def api_install_update() -> Reply:
+        return _answer(app.install_update())
+
+    @web.post("/api/update/cancel")
+    def api_cancel_update() -> Response:
+        app.selfupdate.cancel()
+        return jsonify({"ok": True})
+
+    @web.post("/api/update/dismiss")
+    def api_dismiss_update() -> Response:
+        app.selfupdate.dismiss()
+        return jsonify({"ok": True})
+
     @web.post("/api/updates/check")
     def api_check_updates() -> Response:
         # The .exe opened again while the app runs asks for this before showing the window.

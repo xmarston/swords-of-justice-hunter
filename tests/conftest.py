@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from sojhunter import i18n
+from sojhunter import i18n, selfupdate
 from sojhunter import settings as cfg
 from sojhunter.app import pad as padcheck
 from sojhunter.app import server, state
@@ -29,6 +29,8 @@ def data_dir(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib
     monkeypatch.setattr(profiles, "DIR", data / "profiles")
     monkeypatch.setattr(profiles, "LEGACY_STATS", data / "stats.json")
     monkeypatch.setattr(server, "CLIPS", data / "clips")
+    monkeypatch.setattr(selfupdate, "DATA", data)
+    monkeypatch.setattr(selfupdate, "HOME", tmp_path)
     monkeypatch.setattr(i18n._active, "code", "en")
     return data
 

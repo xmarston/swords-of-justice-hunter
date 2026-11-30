@@ -19,13 +19,15 @@ from __future__ import annotations
 import datetime as dt
 import itertools
 import logging
+import os
 import socket
 import statistics
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from sojhunter import i18n
+from sojhunter import __version__, i18n
 from sojhunter import settings as cfg
 from sojhunter.app import pad as padcheck
 from sojhunter.app.alerts import DiscordAlerts, Summary
@@ -36,6 +38,7 @@ from sojhunter.hunt import profiles
 from sojhunter.hunt.runner import Hunter
 from sojhunter.i18n import language, t
 from sojhunter.paths import CLIPS, DATA
+from sojhunter.selfupdate import SelfUpdater
 from sojhunter.updates import UpdateChecker
 from sojhunter.vision.capture import Capture
 from sojhunter.vision.detectors import classify
@@ -164,6 +167,7 @@ class App:
         self.catch_ball: str | None = None  # last ball seen selected: "master"/"other"
         # The checker only runs when started (see main); tests never reach GitHub.
         self.updates = UpdateChecker(lambda: self.settings["check_updates"])
+        self.selfupdate = SelfUpdater()
 
     # ------------------------------------------------------------------ settings
     def _patch_settings(self, **changes: Any) -> None:  # noqa: ANN401 - any setting
@@ -574,6 +578,8 @@ class App:
         with self._hunt_lock:
             if self.running:
                 return False, t("start.already")
+            if self.selfupdate.busy:
+                return False, t("start.updating")
             if not self.ensure_capture() or self.cap is None:
                 return False, t("start.capture_failed", error=self.cap_error)
             # A fresh check (restarts an ignored ESP32): a clear reason beats a crash.
@@ -695,6 +701,37 @@ class App:
             self.profile.save()
             log.info("profile %s: calibration cleared", self.profile.id)
             return True, "ok"
+
+    # ------------------------------------------------------------------ self-update
+    def update_blocked(self) -> str | None:
+        """Why the app can't restart for an update right now, or None."""
+        if self.running:
+            return t("update.blocked_hunt")
+        if self.awaiting_review:
+            return t("update.blocked_review")
+        if self.catch_phase is not None:
+            return t("update.blocked_catch")
+        if self.manual is not None:
+            return t("update.blocked_pad")
+        return None
+
+    def install_update(self) -> tuple[bool, str]:
+        """Download the newer release and restart into it (the strip's button)."""
+        if reason := self.update_blocked():
+            return False, reason
+        latest = self.updates.latest if self.settings["check_updates"] else None
+        return self.selfupdate.begin(latest, self._hand_over_update)
+
+    def _hand_over_update(self) -> tuple[bool, str]:
+        """The new version is unpacked: start the swap and let the app exit.
+
+        Checked again under the hunt lock: a hunt can't start during the download, but
+        a stop to review or the manual pad can appear meanwhile.
+        """
+        with self._hunt_lock:
+            if reason := self.update_blocked():
+                return False, reason
+            return self.selfupdate.hand_over(os.getpid(), sys.argv[1:])
 
     # ------------------------------------------------------------------ events from the hunt
     def on_event(self, kind: str, data: dict[str, Any]) -> None:
@@ -826,6 +863,10 @@ class App:
             },
             "lan_url": f"http://{lan_ip()}:{self.http_port}" if s["lan"] else None,
             "update": self.updates.latest if s["check_updates"] else None,
+            "version": __version__,
+            "update_job": self.selfupdate.job,
+            "self_update": self.selfupdate.portable,
+            "update_blocked": self.update_blocked(),
             "catch": self.catch_phase,
             "catch_ball": self.catch_ball if self.catch_phase == "balls" else None,
         }
