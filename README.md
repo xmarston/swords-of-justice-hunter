@@ -1,7 +1,123 @@
 # Swords of Justice Hunter
 
-Shiny hunting for static Pokémon in Pokémon Sword/Shield, using the camp reset:
-a capture card watches the game and an ESP32 with Pokémon Automation's firmware
-acts as the controller.
+[Español](README.es.md)
 
-Work in progress.
+Automatic shiny hunting for static Pokémon in **Pokémon Sword and Shield**, with the camp
+reset: the hunter opens camp, leaves it, and the Pokémon in front of you is encountered
+again. A capture card lets it watch every frame of the battle intro; an ESP32 running
+[Pokémon Automation](https://github.com/PokemonAutomation/Arduino-Source)'s firmware is the
+controller. Every normal encounter it runs away from; anything that could be a shiny stops
+the hunt and leaves the console untouched for you.
+
+Made for Cobalion, Terrakion and Virizion (the Swords of Justice), and it works for any
+static Pokémon that comes back after the camp trick.
+
+## How it decides
+
+Two independent checks, either one stops the hunt:
+
+- **Sparkles.** Pokémon Automation's shiny sparkle detector, run on every 1080p frame of the
+  wild Pokémon's intro.
+- **Timing.** A shiny's sparkle animation delays the next dialog by about 2 seconds. Each
+  hunt learns how long its dialogs normally take (calibration) and stops on anything that
+  does not match, so even a shiny whose sparkles are hard to see is caught.
+
+It only runs away when an encounter looked completely normal. When it stops, it holds the
+Capture button so the Switch saves the last 30 seconds, saves its own clip, beeps and can
+post to Discord.
+
+## What you need
+
+- A Nintendo Switch (Switch 2 works) with Pokémon Sword or Shield.
+- A capture card that gives **1080p at 60 fps** to the PC.
+- An **ESP32 or ESP32-S3** with Pokémon Automation's firmware, set up once with
+  SerialPrograms as a controller for your Switch and plugged into the PC over USB.
+- Windows 10 or 11.
+- In the game: stand in front of the Pokémon so that leaving camp starts the battle. Any
+  team and any game language work; the lead Pokémon and the language only change the
+  timings, which the calibration measures.
+
+## Install
+
+1. Download `SwordsOfJusticeHunter-<version>-win64.zip` from
+   [Releases](https://github.com/xmarston/swords-of-justice-hunter/releases).
+2. Unzip it anywhere. Nothing else to install: Python and ffmpeg are inside.
+3. Close **SerialPrograms** and **OBS** (or anything else using the controller or the
+   capture card).
+4. Double-click **`Swords of Justice Hunter.exe`**. Use
+   **`Swords of Justice Hunter (log).cmd`** instead to also watch the log.
+
+Everything the app saves (settings, hunts, logs, clips) goes in the `data` folder next to the
+.exe, so you can move the folder or keep it on a USB stick.
+
+## First run
+
+A setup page checks four things before you start:
+
+1. SerialPrograms and OBS are closed.
+2. The controller: pick the ESP32's port and press **Test**.
+3. The capture card: pick it and check the preview.
+4. Where **Camp** is in your X menu (two rows of five icons; by default it is the last one, 10).
+
+Then create your first **hunt**: the Pokémon you are after and a name, for example
+"Terrakion – Tornadus" if Tornadus leads your team.
+
+## Hunting
+
+- **Start hunt** begins from the map, the X menu or the camp. The first 5 encounters of a new
+  hunt **calibrate** it: they must all look normal and agree with each other.
+- **Stop** never presses anything else on the Switch.
+- When it stops on something odd, look at the screen. If it is a shiny, catch it. If it is
+  not, **Not shiny, carry on** runs away and starts again. If you changed your lead Pokémon,
+  **Recalibrate** measures the dialogs again.
+- The **manual controller** sends single presses while the hunt is stopped, plus "Run from
+  battle" and "Close menus".
+- **Shiny odds** shows the chance of having seen it by now, with and without the Shiny Charm.
+- **Discord**: paste a webhook URL to get a message when the hunt stops (with a screenshot
+  and the clip) and, if you want, every N encounters.
+- **View from your phone** serves the page on your local network.
+
+One hunt is the Pokémon you are after with one particular lead Pokémon. Keep a hunt per
+combination and switch between them from the card at the top.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| "Can't open COMx" | SerialPrograms (or another program) has the port. Close it. |
+| The ESP32 answers but the Switch does not see it | Press **Check**: the app restarts it from the PC. If that fails, unplug the ESP32 and plug it back in. |
+| "The capture card is busy" | Close OBS or anything else showing the card, then **Retry**. |
+| It stops with a dialog length off by a few tenths | You changed the lead Pokémon: **Recalibrate**. |
+| It stops at once: "a battle is on screen that I didn't see start" | A battle was already on screen. Finish or run from it, then start. |
+
+Logs are in `data/logs`, one file per day.
+
+## From source
+
+You need [uv](https://docs.astral.sh/uv/) and ffmpeg on PATH.
+
+```powershell
+uv sync
+uv run python -m sojhunter
+uv run pytest
+```
+
+Build the portable folder and zip (`dist/`) with a GPL build of ffmpeg (clips use libx264):
+
+```powershell
+.\packaging\build.ps1 -FFmpeg "C:\path\to\ffmpeg.exe"
+```
+
+Pushing a `v*` tag that matches `src/sojhunter/__init__.py` builds the zip on GitHub
+Actions and publishes a release. `tools/` holds the scripts used to measure and tune the
+detectors on recordings.
+
+## Credits and license
+
+MIT License, see [LICENSE](LICENSE). The sparkle detector and the controller protocol are
+ports of [Pokémon Automation](https://github.com/PokemonAutomation/Arduino-Source)'s
+SerialPrograms (MIT), whose ESP32 firmware this app relies on. Third-party notices, including
+the bundled ffmpeg, are in [NOTICE.md](NOTICE.md).
+
+Pokémon is a trademark of Nintendo, Creatures Inc. and GAME FREAK inc. This project is not
+affiliated with or endorsed by them.

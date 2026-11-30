@@ -1,0 +1,29 @@
+name: Release
+
+# Push a tag like v0.1.0 (matching src/sojhunter/__init__.py) to build the portable zip
+# and publish it as a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked
+      - run: uv run pytest -q
+      - name: Build the portable folder (bundles BtbN's GPL ffmpeg, runs the self-test)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./packaging/build.ps1 -DownloadFFmpeg
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$env:GITHUB_REF_NAME" (Get-Item dist/*.zip).FullName --title "Swords of Justice Hunter $env:GITHUB_REF_NAME" --generate-notes
