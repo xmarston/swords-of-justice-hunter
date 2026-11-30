@@ -11,6 +11,9 @@ Wire format (both directions):
 Message classes by type:
     0x00-0x0F error, 0x10-0x1F ack, 0x20-0x3F info,
     0x40-0x7F request (acked), 0x80-0xFF command (acked + "finished" later)
+
+Derived from Pokémon Automation (https://github.com/PokemonAutomation/Arduino-Source),
+MIT License, Copyright (c) 2021 Alexander J. Yee. See NOTICE.md.
 """
 
 from __future__ import annotations

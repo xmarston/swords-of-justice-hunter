@@ -14,6 +14,9 @@ are the rules that have been tuned on real shinies.
 
 Policy on top of PA: the hunter only runs away when the encounter looked
 completely normal. Anything odd is treated as "maybe shiny" and stops it.
+
+Derived from Pokémon Automation (https://github.com/PokemonAutomation/Arduino-Source),
+MIT License, Copyright (c) 2021 Alexander J. Yee. See NOTICE.md.
 """
 
 from __future__ import annotations

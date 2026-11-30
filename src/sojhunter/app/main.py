@@ -2,6 +2,7 @@
 
     python -m sojhunter               # normal use
     python -m sojhunter --no-window   # server only, open http://127.0.0.1:8765 yourself
+    python -m sojhunter --self-test   # check this install can run a hunt (exit code 0 = fine)
 """
 
 from __future__ import annotations
@@ -10,14 +11,15 @@ import argparse
 import datetime as dt
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
 
 from .. import APP_NAME, __version__, i18n
 from .. import settings as cfg
-from ..paths import HOME, LOGS
-from ..winutil import above_normal_priority
+from ..paths import HOME, LOGS, UI, ffmpeg
+from ..winutil import NO_WINDOW, above_normal_priority
 from .server import make_server
 from .state import DEFAULT_PORT, App
 from .window import open_window, port_in_use, wait_listening
@@ -26,12 +28,46 @@ log = logging.getLogger("app")
 REUSE_WAIT = 2.5      # seconds to listen for an open window (it polls every second) before opening one
 
 
+def self_test() -> int:
+    """What the portable build needs to hunt, without any hardware. Logs each problem."""
+    problems = []
+    try:
+        from ..hunt.runner import _sparkle_pool
+        _sparkle_pool().shutdown()
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"sparkle worker processes: {e!r}")
+    for name in ("index.html", "app.js", "app.css", "icon.svg"):
+        if not (UI / name).exists():
+            problems.append(f"missing ui/{name}")
+    for code in i18n.LANGUAGES:
+        i18n.set_language(code)
+        if i18n.t("ui.start") == "ui.start":
+            problems.append(f"missing translations: {code}")
+    try:
+        ff = ffmpeg()
+        devices = subprocess.run([ff, "-hide_banner", "-devices"], capture_output=True, text=True,
+                                 timeout=20, creationflags=NO_WINDOW).stdout
+        build = subprocess.run([ff, "-hide_banner", "-version"], capture_output=True, text=True,
+                               timeout=20, creationflags=NO_WINDOW).stdout
+        if "dshow" not in devices:
+            problems.append(f"{ff} cannot read capture cards (no dshow)")
+        if "--enable-libx264" not in build:
+            problems.append(f"{ff} cannot write clips (no libx264)")
+    except (OSError, subprocess.SubprocessError) as e:
+        problems.append(f"ffmpeg: {e!r}")
+    for p in problems:
+        log.error("self-test: %s", p)
+    log.info("self-test %s", "FAILED" if problems else "passed")
+    return 1 if problems else 0
+
+
 def main():
     if sys.stdout is None:          # pythonw: no console; give libraries somewhere to print
         sys.stdout = sys.stderr = open(os.devnull, "w")
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-window", action="store_true", help="only run the server")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="web UI port (default %(default)s)")
+    ap.add_argument("--self-test", action="store_true", help="check this install, then exit")
     args = ap.parse_args()
 
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -42,6 +78,8 @@ def main():
     log.info("%s %s, data in %s", APP_NAME, __version__, HOME)
     if not above_normal_priority():
         log.warning("could not raise the process priority")
+    if args.self_test:
+        sys.exit(self_test())
     i18n.set_language(cfg.load()["language"])
     port = args.port
     url = f"http://127.0.0.1:{port}/"
