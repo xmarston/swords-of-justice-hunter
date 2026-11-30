@@ -42,7 +42,7 @@ def hard_reset(port: str):
 
 
 class Controller:
-    def __init__(self, port: str = "COM5"):
+    def __init__(self, port: str):
         self.dev = PABotBase(port)
         self.info: dict = {}
 

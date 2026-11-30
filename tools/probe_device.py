@@ -6,10 +6,14 @@ Sends no button presses and does not change the controller mode or pairing.
 """
 
 import argparse
+import pathlib
+import sys
 import logging
 import time
 
-from hunter.pabotbase import CONTROLLER_NAMES, PABotBase
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
+
+from sojhunter.device.pabotbase import CONTROLLER_NAMES, PABotBase
 
 
 def decode_status(st: int) -> str:

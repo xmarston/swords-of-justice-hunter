@@ -13,13 +13,13 @@ hunter then sends no more input so the user can check it.
 from __future__ import annotations
 
 import concurrent.futures as cf
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
 
-from . import detectors as d
-from . import shiny
+from ..vision import detectors as d
+from ..vision import shiny
 
 # Normal Cobalion intro, measured on 60 fps captures (seconds). See tools_shiny.py.
 BASELINE = {

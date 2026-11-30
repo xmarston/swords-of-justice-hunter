@@ -17,7 +17,6 @@ import datetime as dt
 import json
 import logging
 import os
-import pathlib
 import queue
 import threading
 import time
@@ -25,33 +24,19 @@ import time
 import cv2
 import numpy as np
 
+from ..device import controller as c
+from ..paths import CLIPS, DATA, LOGS
+from ..vision.capture import Capture
+from ..vision.detectors import classify
+from ..winutil import above_normal_priority
 from . import brain as b
-from . import controller as c
-from .capture import Capture
-from .detectors import classify
 from .encounter import Encounter, _sparkle_job
-
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
-CLIPS = ROOT / "clips"
-LOGS = ROOT / "logs"
 
 # Sparkle search on every 1080p frame (JPEG decode + 4 threshold passes) costs ~22 ms of CPU per
 # frame, more with hail and daylight. With 3 threads it fell behind from 06:00 on 2026-11-30 and
 # the verdict came 4-7 s after the battle menu. Worker processes don't share Python's lock:
 # ~150 frames/s with 8 vs ~50-90 with threads on this PC, well above the capture's 60.
 SPARKLE_WORKERS = max(2, min(8, (os.cpu_count() or 4) - 4))
-
-
-def above_normal_priority() -> bool:
-    """Run this process above normal priority, so other busy programs can't starve the hunt."""
-    if os.name != "nt":
-        return False
-    import ctypes
-    k = ctypes.windll.kernel32
-    k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    # -1 is the current-process handle; as a plain int ctypes would cut it to 32 bits.
-    return bool(k.SetPriorityClass(ctypes.c_void_p(-1), 0x8000))     # ABOVE_NORMAL_PRIORITY_CLASS
 
 
 def _worker_init():
@@ -80,12 +65,12 @@ class Stats:
             self.data.update(json.loads(path.read_text(encoding="utf-8")))
 
     def save(self):
-        self.path.parent.mkdir(exist_ok=True)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(self.data, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
 class Hunter:
-    def __init__(self, port: str = "COM5", on_event=None, max_encounters: int | None = None,
+    def __init__(self, port: str, on_event=None, max_encounters: int | None = None,
                  save_clip: bool = True, switch_capture: bool = True):
         self.port = port
         self.switch_capture = switch_capture
@@ -105,21 +90,17 @@ class Hunter:
             log.exception("event handler failed")
 
     # ------------------------------------------------------------------ main loop
-    def run(self, stop: threading.Event, cap: Capture | None = None):
-        """Blocks until stopped. Pass an already-running Capture to share it (the app's live view)."""
-        LOGS.mkdir(exist_ok=True)
-        CLIPS.mkdir(exist_ok=True)
-        pool = _sparkle_pool()
-        stop_kind, stop_reason = "user", "Parado por el usuario."
-        own_cap = cap is None
-        if own_cap:
-            cap = Capture().start()
+    def run(self, stop: threading.Event, cap: Capture):
+        """Blocks until stopped. `cap` is the app's running Capture (shared with the live view)."""
+        LOGS.mkdir(parents=True, exist_ok=True)
+        CLIPS.mkdir(parents=True, exist_ok=True)
+        pad = c.Controller(self.port).connect()
         try:
-            pad = c.Controller(self.port).connect()
-        except Exception:
-            if own_cap:
-                cap.stop()
+            pool = _sparkle_pool()
+        except BaseException:
+            pad.close()
             raise
+        stop_kind, stop_reason = "user", "Parado por el usuario."
         q = cap.subscribe()
         log.info("hunt started: %s", pad.info)
         resets_left = 1     # automatic ESP32 restarts; refilled by every counted encounter
@@ -241,8 +222,6 @@ class Hunter:
                 clip = CLIPS / f"{stamp}-{stop_kind}.mp4"
                 if not cap.save_clip(clip):
                     clip = None
-            if own_cap:
-                cap.stop()
             pool.shutdown(wait=False, cancel_futures=True)
             self.stats.data["sessions"].append({
                 "end": dt.datetime.now().isoformat(timespec="seconds"),

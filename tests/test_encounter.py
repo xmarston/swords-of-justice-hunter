@@ -9,9 +9,9 @@ import pathlib
 import sys
 from dataclasses import dataclass
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
-from hunter import encounter as e  # noqa: E402
+from sojhunter.hunt import encounter as e  # noqa: E402
 
 FPS = 60
 

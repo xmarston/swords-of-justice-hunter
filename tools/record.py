@@ -11,7 +11,9 @@ used for the preview:
 Stop with Ctrl+C, the window's "q"/Esc key, --seconds, or by creating
 recordings/STOP.
 
-    python record.py --name manual
+    python tools/record.py --video "<capture card>" [--audio "<its audio input>"] --name manual
+
+ffmpeg -list_devices true -f dshow -i dummy   lists the DirectShow device names.
 """
 
 import argparse
@@ -24,9 +26,7 @@ import sys
 import threading
 import time
 
-VIDEO_DEVICE = "Live Gamer Portable 2 Plus"
-AUDIO_DEVICE = "Micrófono (Live Gamer Portable 2 Plus)"
-OUT_DIR = pathlib.Path(__file__).resolve().parent / "recordings"
+OUT_DIR = pathlib.Path.cwd() / "recordings"
 
 PAGE = b"""<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Vista previa</title>
@@ -123,7 +123,7 @@ def serve_preview(latest: LatestFrame, port: int):
 def lan_ip():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        s.connect(("192.168.1.1", 80))  # picks the LAN route; nothing is sent
+        s.connect(("10.255.255.255", 1))  # picks the LAN route; nothing is sent
         return s.getsockname()[0]
     except Exception:
         return "127.0.0.1"
@@ -133,13 +133,15 @@ def lan_ip():
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--video", required=True, help="DirectShow video device (the capture card)")
+    ap.add_argument("--audio", default="", help="DirectShow audio device (optional)")
     ap.add_argument("--seconds", type=float, default=0, help="0 = until stopped")
     ap.add_argument("--name", default="", help="optional suffix for the file name")
     ap.add_argument("--port", type=int, default=8080, help="web preview port (0 = off)")
     ap.add_argument("--no-window", action="store_true", help="don't open a preview window on this PC")
     args = ap.parse_args()
 
-    OUT_DIR.mkdir(exist_ok=True)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out = OUT_DIR / (f"{stamp}-{args.name}.mkv" if args.name else f"{stamp}.mkv")
 
@@ -150,11 +152,11 @@ def main():
     ]
     if args.seconds > 0:
         cmd += ["-t", str(args.seconds)]  # input option, so it ends both outputs
-    cmd += ["-i", f"video={VIDEO_DEVICE}:audio={AUDIO_DEVICE}"]
+    cmd += ["-i", f"video={args.video}" + (f":audio={args.audio}" if args.audio else "")]
     # Output 1: the recording.
-    cmd += ["-map", "0:v", "-map", "0:a",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "160k", str(out)]
+    cmd += ["-map", "0:v"] + (["-map", "0:a"] if args.audio else [])
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
+    cmd += (["-c:a", "aac", "-b:a", "160k"] if args.audio else []) + [str(out)]
     # Output 2: small JPEG stream for the preview.
     cmd += ["-map", "0:v", "-vf", "scale=960:540,fps=30", "-c:v", "mjpeg", "-q:v", "5",
             "-f", "image2pipe", "pipe:1"]

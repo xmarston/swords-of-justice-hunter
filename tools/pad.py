@@ -6,7 +6,7 @@ Send a few presses and save what the screen shows afterwards.
 
 Each token: a button (A B X Y L R ZL ZR PLUS MINUS HOME CAPTURE), a d-pad
 direction (UP DOWN LEFT RIGHT), optionally "*N" to repeat; "wait=S" pauses.
-The frame is saved to debug/pad.jpg.
+Uses the app's port and capture card (data/settings.json). The frame is saved to debug/pad.jpg.
 """
 
 import pathlib
@@ -15,16 +15,21 @@ import time
 
 import cv2
 
-from hunter import controller as c
-from hunter.capture import Capture
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
 
-OUT = pathlib.Path(__file__).resolve().parent / "debug" / "pad.jpg"
+from sojhunter import settings
+from sojhunter.device import controller as c
+from sojhunter.paths import HOME
+from sojhunter.vision.capture import Capture
+
+OUT = HOME / "debug" / "pad.jpg"
 
 
 def main(tokens):
-    with Capture() as cap:
+    cfg = settings.load()
+    with Capture(cfg["capture"]) as cap:
         if tokens:
-            with c.Controller("COM5") as pad:
+            with c.Controller(cfg["port"]) as pad:
                 for tok in tokens:
                     if tok.startswith("wait="):
                         pad.wait()

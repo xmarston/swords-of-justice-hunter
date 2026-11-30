@@ -9,7 +9,7 @@ import pathlib
 
 from PIL import Image, ImageDraw
 
-ROOT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path(__file__).resolve().parents[1] / "src" / "sojhunter"
 S = 16  # supersampling: draw the 64-unit design at 1024 px
 
 

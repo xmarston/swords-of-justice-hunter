@@ -1,20 +1,26 @@
 """
 First real input test: open the X menu and close it again, checking each step
-on the capture card. Run it standing in the overworld.
+on the capture card. Run it standing in the overworld. Uses the app's port and
+capture card (data/settings.json).
 
     python test_buttons.py
 """
 
 import pathlib
+import sys
 import time
 
 import cv2
 import numpy as np
 
-from hunter import controller as c
-from hunter.capture import Capture
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
 
-OUT = pathlib.Path(__file__).resolve().parent / "debug"
+from sojhunter import settings
+from sojhunter.device import controller as c
+from sojhunter.paths import HOME
+from sojhunter.vision.capture import Capture
+
+OUT = HOME / "debug"
 
 
 def red_fraction(img) -> float:
@@ -31,11 +37,12 @@ def snap(cap, label, shots):
 def main():
     OUT.mkdir(exist_ok=True)
     shots = []
-    with Capture() as cap:
+    cfg = settings.load()
+    with Capture(cfg["capture"]) as cap:
         before = snap(cap, "antes", shots)
         print(f"red before: {before:.2f}")
         t = time.monotonic()
-        with c.Controller("COM5") as pad:
+        with c.Controller(cfg["port"]) as pad:
             print(f"controller ready in {time.monotonic() - t:.2f}s: {pad.info['board']} mode 0x{pad.info['controller_mode']:04x}")
             time.sleep(1.0)
             pad.press(c.X, 100, 100)

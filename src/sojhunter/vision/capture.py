@@ -18,19 +18,27 @@ import time
 import cv2
 import numpy as np
 
-# ffmpeg is a console program: without this, Windows opens a console window for it when
-# the app runs without one (pythonw from the shortcut).
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-# Live capture feeds the judge's frame stamps: keep it ahead of other busy programs.
-ABOVE_NORMAL = getattr(subprocess, "ABOVE_NORMAL_PRIORITY_CLASS", 0)
+from ..paths import ffmpeg
+from ..winutil import ABOVE_NORMAL, NO_WINDOW
 
-VIDEO_DEVICE = "Live Gamer Portable 2 Plus"
+
+def list_capture_devices() -> list[str]:
+    """DirectShow video devices, as ffmpeg names them."""
+    try:
+        out = subprocess.run([ffmpeg(), "-hide_banner", "-f", "dshow", "-list_devices", "true", "-i", "dummy"],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+                             creationflags=NO_WINDOW).stderr
+    except Exception:  # noqa: BLE001
+        return []
+    return [line.split('"')[1] for line in out.splitlines() if "(video)" in line and '"' in line]
 
 
 class Capture:
-    def __init__(self, device: str = VIDEO_DEVICE, width: int = 1920, height: int = 1080, fps: int = 60):
+    def __init__(self, device: str, width: int = 1920, height: int = 1080, fps: int = 60):
+        if not device:
+            raise RuntimeError("no capture card chosen")
         self.cmd = [
-            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            ffmpeg(), "-hide_banner", "-loglevel", "error",
             "-f", "dshow", "-rtbufsize", "256M",
             "-vcodec", "mjpeg", "-video_size", f"{width}x{height}", "-framerate", str(fps),
             "-i", f"video={device}",
@@ -48,6 +56,7 @@ class Capture:
 
     # -- lifecycle --
     def start(self, timeout: float = 10.0):
+        # Above normal: the capture stamps the frames the judge times, so it must not lag.
         self.proc = subprocess.Popen(self.cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, bufsize=0,
                                      creationflags=NO_WINDOW | ABOVE_NORMAL)
@@ -125,7 +134,7 @@ class Capture:
             return False
         cutoff = items[-1][0] - seconds
         data = b"".join(j for t, j in items if t >= cutoff)
-        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", "30",
+        cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", "30",
                "-c:v", "mjpeg", "-i", "pipe:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                "-pix_fmt", "yuv420p", str(path)]
         return subprocess.run(cmd, input=data, creationflags=NO_WINDOW).returncode == 0

@@ -4,8 +4,8 @@ Shiny detection for wild encounters in Sword/Shield.
 Port of Pokémon Automation's battle shiny detector (v0.59.13):
   * Sparkle shapes (balls, stars, squares, lines) are searched in the top-right
     part of the screen while the wild Pokémon's intro plays, i.e. between the
-    first battle dialog ("¡Un Cobalion salvaje...!") and the second one
-    ("¡Adelante, ...!").
+    first battle dialog ("A wild ... appeared!") and the second one
+    ("Go! ...").
   * Each frame gets an "alpha" score; the best frame counts.
   * A shiny's intro animation delays the second dialog, so a long gap adds a
     bonus.

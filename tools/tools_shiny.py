@@ -9,6 +9,7 @@ battle to hunter.encounter.Encounter and prints its timings and verdict.
 """
 
 import argparse
+import sys
 import pathlib
 import statistics
 import subprocess
@@ -16,9 +17,11 @@ import subprocess
 import cv2
 import numpy as np
 
-from hunter import detectors as d
-from hunter import encounter as enc
-from hunter import shiny
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
+
+from sojhunter.vision import detectors as d
+from sojhunter.hunt import encounter as enc
+from sojhunter.vision import shiny
 
 
 def frames(path, fps, w, h, start=None, dur=None):

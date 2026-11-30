@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
-import pathlib
 
-PATH = pathlib.Path(__file__).resolve().parent.parent / "data" / "settings.json"
+from .paths import DATA
+
+PATH = DATA / "settings.json"
 
 DEFAULTS = {
-    "port": "COM5",
-    "capture": "Live Gamer Portable 2 Plus",
+    "port": "",                 # serial port of the ESP32, chosen in the app
+    "capture": "",              # DirectShow name of the capture card, chosen in the app
     "max_encounters": None,     # None = no limit
     "beep": True,
     "save_clip": True,
@@ -33,6 +34,6 @@ def load() -> dict:
 def save(data: dict) -> dict:
     clean = dict(DEFAULTS)
     clean.update({k: v for k, v in data.items() if k in DEFAULTS})
-    PATH.parent.mkdir(exist_ok=True)
+    PATH.parent.mkdir(parents=True, exist_ok=True)
     PATH.write_text(json.dumps(clean, indent=1, ensure_ascii=False), encoding="utf-8")
     return clean

@@ -11,10 +11,14 @@ import threading
 import urllib.request
 import uuid
 
+from . import APP_NAME, __version__
+from .paths import ffmpeg
+from .winutil import NO_WINDOW
+
 log = logging.getLogger("notify")
 
 DISCORD_MAX = 9_500_000      # webhook uploads are capped at 10 MB; keep a margin for the form
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+USER_AGENT = f"SwordsOfJusticeHunter/{__version__}"
 
 COLOURS = {"shiny": 0xF5B83D, "check": 0xF5B83D, "error": 0xE5484D, "info": 0x8CC4F5, "user": 0x8CC4F5}
 
@@ -41,7 +45,7 @@ def _post(webhook: str, payload: dict, image: bytes | None = None,
         body = json.dumps(payload).encode()
         ctype = "application/json"
     req = urllib.request.Request(webhook, data=body, method="POST",
-                                 headers={"Content-Type": ctype, "User-Agent": "CobalionHunter/1.0"})
+                                 headers={"Content-Type": ctype, "User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return True, f"HTTP {r.status}"
@@ -58,7 +62,7 @@ def _video_for_discord(path: str) -> pathlib.Path | None:
         return src
     small = src.with_name(src.stem + "-discord.mp4")
     for crf in (28, 33):
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+        r = subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
                             "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
                             "-pix_fmt", "yuv420p", "-an", str(small)], creationflags=NO_WINDOW)
         if r.returncode == 0 and small.exists() and small.stat().st_size <= DISCORD_MAX:
@@ -75,7 +79,7 @@ def send(webhook: str, title: str, text: str = "", kind: str = "info", image: by
     embed = {"title": title, "description": text[:4000], "color": COLOURS.get(kind, 0x8CC4F5)}
     if image:
         embed["image"] = {"url": "attachment://pantalla.jpg"}
-    payload = {"username": "Cobalion Hunter", "embeds": [embed]}
+    payload = {"username": APP_NAME, "embeds": [embed]}
     if mention:
         payload["content"] = "@here"
         payload["allowed_mentions"] = {"parse": ["everyone"]}
@@ -89,7 +93,7 @@ def send(webhook: str, title: str, text: str = "", kind: str = "info", image: by
                 if clip is None:
                     log.warning("discord video: clip missing or too big after shrinking")
                 else:
-                    vok, vinfo = _post(webhook, {"username": "Cobalion Hunter",
+                    vok, vinfo = _post(webhook, {"username": APP_NAME,
                                                  "content": "Vídeo de los últimos 20 s:"},
                                        file=(clip.name, "video/mp4", clip.read_bytes()), timeout=120)
                     (log.info if vok else log.warning)("discord video %s (%d KB): %s", clip.name,

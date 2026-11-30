@@ -1,0 +1,95 @@
+"""Start-up: logging, priority, the web server and the app window, and the app's lifetime.
+
+    python -m sojhunter               # normal use
+    python -m sojhunter --no-window   # server only, open http://127.0.0.1:8765 yourself
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import logging
+import os
+import sys
+import threading
+import time
+
+from .. import APP_NAME, __version__
+from ..paths import HOME, LOGS
+from ..winutil import above_normal_priority
+from .server import make_server
+from .state import DEFAULT_PORT, App
+from .window import open_window, port_in_use, wait_listening
+
+log = logging.getLogger("app")
+
+
+def main():
+    if sys.stdout is None:          # pythonw: no console; give libraries somewhere to print
+        sys.stdout = sys.stderr = open(os.devnull, "w")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--no-window", action="store_true", help="only run the server")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="web UI port (default %(default)s)")
+    args = ap.parse_args()
+
+    LOGS.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        handlers=[logging.FileHandler(LOGS / f"app-{dt.date.today():%Y%m%d}.log", encoding="utf-8")]
+                        + ([logging.StreamHandler()] if sys.stdout else []))
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+    log.info("%s %s, data in %s", APP_NAME, __version__, HOME)
+    if not above_normal_priority():
+        log.warning("could not raise the process priority")
+    port = args.port
+    url = f"http://127.0.0.1:{port}/"
+
+    if port_in_use(port):          # already running: just show it
+        if not args.no_window:
+            open_window(url)
+        return
+
+    app = App(port)
+    threading.Thread(target=app.ensure_capture, daemon=True).start()
+    threading.Thread(target=app.watch_pad, daemon=True).start()
+    host = "0.0.0.0" if app.settings["lan"] else "127.0.0.1"
+    web = make_server(app)
+    def serve():
+        try:
+            web.run(host=host, port=port, threaded=True, use_reloader=False)
+        except BaseException:
+            log.exception("web server crashed")
+    threading.Thread(target=serve, daemon=True).start()
+    log.info("UI on %s (host %s)", url, host)
+
+    try:
+        if not wait_listening(port, 15):
+            log.error("server did not start listening on %s", port)
+            return
+        if args.no_window:
+            while True:
+                time.sleep(1)
+        open_window(url)
+        # msedge.exe hands the window to another process and exits at once, so its handle
+        # says nothing.  The page tells us when it closes (beacon) and polls every second;
+        # quit when it said goodbye and did not come back (a reload polls again at once),
+        # or when nobody has looked for a long time while no hunt is running.
+        while True:
+            time.sleep(1)
+            now = time.monotonic()
+            if app.bye_at and app.last_seen < app.bye_at and now - app.bye_at > 8:
+                log.info("window closed")
+                break
+            if not app.running and now - app.last_seen > 900:
+                log.info("no window for 15 min and no hunt running")
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        app.stop()
+        if app.thread:
+            app.thread.join(15)
+        with app.pad_lock:
+            app._close_manual()
+        if app.cap:
+            app.cap.stop()
+        log.info("app exit")

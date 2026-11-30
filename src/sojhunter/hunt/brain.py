@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .detectors import XMENU_SLOTS, State
+from ..vision.detectors import XMENU_SLOTS, State
 
 
 @dataclass
@@ -59,7 +59,7 @@ DEBOUNCE_DEFAULT = 0.2
 SETTLE = 0.15                       # ignore frames right after a press (capture latency)
 CONTROLLER_HELP = ("La Switch no reacciona al mando, ni tras reiniciarlo desde el PC. ¿Está encendida? "
                    "Desenchufa el ESP32 del PC, vuelve a enchufarlo y dale a iniciar otra vez.")
-TARGET_SLOT = XMENU_SLOTS.index("campamento")
+TARGET_SLOT = XMENU_SLOTS.index("camp")
 
 
 class Brain:
@@ -164,7 +164,7 @@ class Brain:
         if not s.startswith("xmenu:"):
             return self._dispatch(s)
         slot = s.split(":", 1)[1]
-        if slot == "campamento":
+        if slot == "camp":
             self._goto("entering")
             return [Press("A")]
         if slot == "unknown":
@@ -184,12 +184,12 @@ class Brain:
         if s == "camp":
             self._goto("camp")
             return self._camp(s, 0.0)
-        if s == "xmenu:campamento" and e > 2.5:
+        if s == "xmenu:camp" and e > 2.5:
             if self.tries < 2:
                 self.tries += 1
                 return [Press("A")]
             return self._stop("error", CONTROLLER_HELP)
-        if s and s not in ("black", "white", "other", "xmenu:campamento"):
+        if s and s not in ("black", "white", "other", "xmenu:camp"):
             return self._dispatch(s)
         if e > 20:
             self._goto("start")
@@ -225,14 +225,14 @@ class Brain:
             if e > 4:
                 self._goto("start")
             return
-        if s == "camp_menu:salir":
+        if s == "camp_menu:leave":
             self._goto("leaving")
             return [Press("A")]
-        if s in ("camp_menu:juguetes", "camp_menu:cocinar"):
+        if s in ("camp_menu:toys", "camp_menu:cooking"):
             self.moves += 1
             if self.moves > 6:
                 return self._stop("error", "No consigo llevar el cursor a Salir.")
-            if s == "camp_menu:juguetes" and self.moves == 1:
+            if s == "camp_menu:toys" and self.moves == 1:
                 # The menu always opens on Juguetes and Salir is two to the right: send both at
                 # once and check the cursor once (A is still only pressed on a verified Salir).
                 return [Press("RIGHT"), Press("RIGHT")]
@@ -245,7 +245,7 @@ class Brain:
         if self.raw == "white":
             self._goto("encounter")
             return [StartEncounter(self.raw_since)]
-        if s == "camp_menu:salir" and e > 2.5:
+        if s == "camp_menu:leave" and e > 2.5:
             if self.tries < 2:
                 self.tries += 1
                 return [Press("A")]
@@ -294,7 +294,7 @@ class Brain:
             if e > 10:
                 return self._stop("check", "Esperaba el menú de combate y no aparece. No toco nada.")
             return
-        if s == "battle_menu:huir":
+        if s == "battle_menu:run":
             self._goto("fleeing")
             return [Press("A")]
         if s.startswith("battle_menu:"):
@@ -302,7 +302,7 @@ class Brain:
             if self.moves > 6:
                 return self._stop("error", "No consigo llevar el cursor a HUIR.")
             # From LUCHAR, UP wraps round to HUIR (what PA does); if it didn't, walk down instead.
-            if s == "battle_menu:luchar" and self.moves == 1:
+            if s == "battle_menu:fight" and self.moves == 1:
                 return [Press("UP")]
             return [Press("DOWN")]
         if e > 10:

@@ -5,13 +5,16 @@ Run the screen-state classifier over a recording and print a compact timeline.
 """
 
 import argparse
+import sys
 import pathlib
 import subprocess
 
 import cv2
 import numpy as np
 
-from hunter.detectors import classify
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))   # run from a checkout
+
+from sojhunter.vision.detectors import classify
 
 W, H = 960, 540
 

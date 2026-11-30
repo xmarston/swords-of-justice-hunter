@@ -1,5 +1,5 @@
 """
-Screen-state detectors for Pokémon Sword/Shield (1920x1080 capture, Spanish UI).
+Screen-state detectors for Pokémon Sword/Shield (any 16:9 capture, any game language).
 
 All regions are fractions of the frame (x, y, w, h), so any 16:9 resolution works.
 Each detector looks at a few small patches and simple colour statistics; nothing
@@ -51,8 +51,8 @@ def is_white(img) -> bool:
 # Two rows of five round icons. Centres measured on the 1080p capture.
 XMENU_COLS = (0.133, 0.317, 0.500, 0.683, 0.866)
 XMENU_ROWS = (0.225, 0.560)
-XMENU_SLOTS = ("pokedex", "pokemon", "bolsa", "vs", "guardar",
-               "mapa", "regalo", "tarjeta", "opciones", "campamento")
+XMENU_SLOTS = ("pokedex", "pokemon", "bag", "vs", "save",
+               "map", "mystery_gift", "trainer_card", "options", "camp")
 XMENU_RED_POINTS = ((0.43, 0.41), (0.22, 0.41), (0.60, 0.41), (0.40, 0.75), (0.60, 0.75))
 
 
@@ -79,11 +79,11 @@ def xmenu_cursor(img):
 
 
 # ----------------------------------------------------------------------------- camp
-CAMP_ICONS = {"juguetes": (0.656, 0.833), "cocinar": (0.789, 0.833), "salir": (0.922, 0.833)}
+CAMP_ICONS = {"toys": (0.656, 0.833), "cooking": (0.789, 0.833), "leave": (0.922, 0.833)}
 
 
 def camp_menu_cursor(img):
-    """Selected entry of the camp X menu (juguetes/cocinar/salir), or None."""
+    """Selected entry of the camp X menu (toys/cooking/leave), or None."""
     vals = {k: _slot_darkness(img, cx, cy, dx=0.024, w=0.008, h=0.03) for k, (cx, cy) in CAMP_ICONS.items()}
     dark = [k for k, v in vals.items() if v < 130]
     light = [k for k, v in vals.items() if v > 170]
@@ -101,7 +101,7 @@ def bottom_bar(img) -> bool:
 # ----------------------------------------------------------------------------- battle
 # Right-hand command pills: LUCHAR, POKÉMON, BOLSA, HUIR.
 BATTLE_ROWS = (0.615, 0.722, 0.830, 0.937)
-BATTLE_ITEMS = ("luchar", "pokemon", "bolsa", "huir")
+BATTLE_ITEMS = ("fight", "pokemon", "bag", "run")
 
 
 def battle_menu_cursor(img):

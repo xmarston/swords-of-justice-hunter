@@ -1,0 +1,140 @@
+"""Web routes for the UI (ui/) and its JSON API. All logic lives in state.App."""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import serial.tools.list_ports
+from flask import Flask, Response, jsonify, request, send_from_directory
+
+from .. import APP_NAME, notify
+from .. import settings as cfg
+from ..paths import UI
+from ..vision.capture import list_capture_devices
+from .state import App
+
+
+def make_server(app: App) -> Flask:
+    web = Flask(__name__, static_folder=None)
+    web.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0   # always revalidate the UI files
+
+    @web.get("/")
+    def index():
+        return send_from_directory(UI, "index.html")
+
+    @web.get("/ui/<path:name>")
+    def static_files(name):
+        return send_from_directory(UI, name)
+
+    @web.get("/favicon.ico")
+    def favicon():
+        return send_from_directory(UI, "icon.ico")
+
+    @web.get("/api/state")
+    def api_state():
+        app.last_seen = time.monotonic()
+        return jsonify(app.state())
+
+    @web.post("/api/bye")
+    def api_bye():
+        app.bye_at = time.monotonic()
+        return ("", 204)
+
+    @web.post("/api/start")
+    def api_start():
+        ok, msg = app.start()
+        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+    @web.post("/api/stop")
+    def api_stop():
+        app.stop()
+        return jsonify({"ok": True})
+
+    @web.get("/api/options")
+    def api_options():
+        return jsonify({
+            "ports": [{"device": p.device, "label": f"{p.device} · {p.description}"}
+                      for p in serial.tools.list_ports.comports()],
+            "captures": list_capture_devices() if not app.running else [app.settings["capture"]],
+        })
+
+    @web.post("/api/settings")
+    def api_settings():
+        body = request.get_json(force=True) or {}
+        new = dict(app.settings)
+        for k in ("port", "capture"):
+            if k in body and not app.running:
+                new[k] = str(body[k])
+        for k in ("beep", "save_clip", "switch_capture", "lan"):
+            if k in body:
+                new[k] = bool(body[k])
+        for k in ("max_encounters", "discord_every"):
+            if k in body:
+                try:
+                    v = int(body[k]) if body[k] not in (None, "") else None
+                except (TypeError, ValueError):
+                    v = None
+                new[k] = v if v and v > 0 else (None if k == "max_encounters" else 0)
+        if "discord_webhook" in body:
+            wh = str(body["discord_webhook"]).strip()
+            if wh and not wh.startswith("https://discord.com/api/webhooks/"):
+                return jsonify({"ok": False, "message": "Eso no parece un webhook de Discord."}), 400
+            new["discord_webhook"] = wh
+        capture_changed = new["capture"] != app.settings["capture"]
+        app.settings = cfg.save(new)
+        if app.hunter:
+            app.hunter.save_clip = app.settings["save_clip"]
+            app.hunter.switch_capture = app.settings["switch_capture"]
+            app.hunter.max_encounters = app.settings["max_encounters"] or None
+        if capture_changed:
+            threading.Thread(target=app.restart_capture, daemon=True).start()
+        return jsonify({"ok": True})
+
+    @web.post("/api/press")
+    def api_press():
+        key = str((request.get_json(force=True) or {}).get("key", ""))
+        ok, msg = app.manual_press(key)
+        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+    @web.post("/api/check-pad")
+    def api_check_pad():
+        threading.Thread(target=app.check_pad, kwargs={"fix": True}, daemon=True).start()
+        return jsonify({"ok": True})
+
+    @web.post("/api/test-discord")
+    def api_test_discord():
+        ok, info = notify.send(app.settings["discord_webhook"], f"Prueba de {APP_NAME}",
+                               "Si ves esto, los avisos funcionan.", wait=True)
+        return jsonify({"ok": ok, "message": info}), (200 if ok else 502)
+
+    @web.post("/api/retry-capture")
+    def api_retry_capture():
+        app.restart_capture()
+        return jsonify({"ok": app.cap is not None, "message": app.cap_error})
+
+    @web.get("/snapshot.jpg")
+    def snapshot():
+        data = app.frame_jpeg()
+        if not data:
+            return Response(status=503)
+        return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @web.get("/stream.mjpg")
+    def stream():
+        def gen():
+            last = None
+            while True:
+                cap = app.cap
+                idx = cap.latest_jpeg()[0] if cap and cap.alive else None
+                if idx is not None and idx != last:
+                    last = idx
+                    data = app.frame_jpeg()
+                    if data:
+                        yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                               + str(len(data)).encode() + b"\r\n\r\n" + data + b"\r\n")
+                time.sleep(1 / 15)
+        return Response(gen(), mimetype="multipart/x-mixed-replace; boundary=frame",
+                        headers={"Cache-Control": "no-store"})
+
+    return web

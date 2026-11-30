@@ -8,13 +8,13 @@ import pathlib
 import sys
 from dataclasses import dataclass, field
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
-from hunter import brain as b  # noqa: E402
-from hunter.detectors import XMENU_SLOTS, State  # noqa: E402
+from sojhunter.hunt import brain as b  # noqa: E402
+from sojhunter.vision.detectors import XMENU_SLOTS, State  # noqa: E402
 
-CAMP_ITEMS = ("juguetes", "cocinar", "salir")
-BATTLE_ITEMS = ("luchar", "pokemon", "bolsa", "huir")
+CAMP_ITEMS = ("toys", "cooking", "leave")
+BATTLE_ITEMS = ("fight", "pokemon", "bag", "run")
 FPS = 60
 
 
@@ -33,7 +33,7 @@ class FakeResult:
 
 
 class FakeGame:
-    def __init__(self, screen="overworld", xcursor="campamento"):
+    def __init__(self, screen="overworld", xcursor="camp"):
         self.screen = screen
         self.xcursor = xcursor
         self.script = []          # [(until_t, screen)], then self.after
@@ -83,14 +83,14 @@ class FakeGame:
                 self.screen = f"xmenu:{self.xcursor}"
             elif key == "B":
                 self.screen = "overworld"
-            elif key == "A" and det == "campamento":
+            elif key == "A" and det == "camp":
                 self.play(t, [(3.4, "black"), (1.5, "other")], "camp")
-            elif key == "A" and det == "opciones":
+            elif key == "A" and det == "options":
                 self.screen = "options"
         elif name == "options" and key == "B":
-            self.screen = "xmenu:opciones"
+            self.screen = "xmenu:options"
         elif name == "camp" and key == "X":
-            self.screen = "camp_menu:juguetes"
+            self.screen = "camp_menu:toys"
         elif name == "camp_menu":
             i = CAMP_ITEMS.index(det)
             if key == "RIGHT" and getattr(self, "drop_right_once", False):
@@ -101,24 +101,24 @@ class FakeGame:
                 self.screen = f"camp_menu:{CAMP_ITEMS[(i - 1) % 3]}"
             elif key == "B":
                 self.screen = "camp"
-            elif key == "A" and det == "salir":
+            elif key == "A" and det == "leave":
                 if self.no_encounter:
                     self.no_encounter -= 1
                     self.play(t, [(2.7, "black"), (1.0, "other")], "overworld")
                 else:
                     self.play(t, [(2.7, "black"), (0.3, "other"), (0.3, "overworld"), (0.8, "other"),
                                   (0.1, "white"), (1.5, "other"), (2.2, "battle_dialog"), (0.4, "other"),
-                                  (2.5, "battle_dialog"), (1.2, "other")], "battle_menu:luchar")
+                                  (2.5, "battle_dialog"), (1.2, "other")], "battle_menu:fight")
         elif name == "battle_menu":
             i = BATTLE_ITEMS.index(det)
             if key == "UP":
                 self.screen = f"battle_menu:{BATTLE_ITEMS[(i - 1) % 4]}"
             elif key == "DOWN":
                 self.screen = f"battle_menu:{BATTLE_ITEMS[(i + 1) % 4]}"
-            elif key == "A" and det == "huir":
+            elif key == "A" and det == "run":
                 if self.flee_fail:
                     self.flee_fail -= 1
-                    self.play(t, [(0.7, "battle_dialog"), (1.0, "other")], "battle_menu:luchar")
+                    self.play(t, [(0.7, "battle_dialog"), (1.0, "other")], "battle_menu:fight")
                 else:
                     self.play(t, [(0.7, "battle_dialog"), (1.5, "other"), (1.0, "black"), (0.3, "other")],
                               "overworld")
@@ -174,17 +174,17 @@ def test_normal_cycles():
 
 
 def test_start_in_options_menu():
-    counted, stops, *_ = simulate(FakeGame("options", xcursor="opciones"))
+    counted, stops, *_ = simulate(FakeGame("options", xcursor="options"))
     assert counted == 3 and not stops
 
 
-def test_cursor_left_on_tarjeta():
-    counted, stops, *_ = simulate(FakeGame(xcursor="tarjeta"))
+def test_cursor_left_on_trainer_card():
+    counted, stops, *_ = simulate(FakeGame(xcursor="trainer_card"))
     assert counted == 3 and not stops
 
 
 def test_start_in_camp_and_in_camp_menu():
-    for screen in ("camp", "camp_menu:cocinar", "xmenu:pokedex"):
+    for screen in ("camp", "camp_menu:cooking", "xmenu:pokedex"):
         counted, stops, *_ = simulate(FakeGame(screen))
         assert counted == 3 and not stops, screen
 
@@ -207,9 +207,9 @@ def test_shiny_stops_and_never_presses_again():
     g = FakeGame()
     counted, stops, brain, game = simulate(g, results=[FakeResult(), FakeResult(False, ["sparkles alpha 2.4"], 2.4)])
     assert counted == 1 and stops and stops[0].kind == "shiny"
-    last_salir = max(t for t, k, s in game.presses if s == "camp_menu:salir")
+    last_salir = max(t for t, k, s in game.presses if s == "camp_menu:leave")
     assert not [p for p in game.presses if p[0] > last_salir + 0.5], "pressed something after the shiny battle began"
-    assert brain.observe(9999, State("battle_menu", "luchar")) == []
+    assert brain.observe(9999, State("battle_menu", "fight")) == []
 
 
 def test_odd_encounter_is_check_not_flee():
@@ -225,7 +225,7 @@ def test_no_encounter_retries():
 
 
 def test_battle_already_on_screen_is_left_alone():
-    g = FakeGame("battle_menu:luchar")
+    g = FakeGame("battle_menu:fight")
     counted, stops, brain, game = simulate(g)
     assert stops and stops[0].kind == "check" and not game.presses
 
@@ -242,7 +242,7 @@ def test_flee_is_quick_after_verdict():
     g = FakeGame()
     counted, stops, brain, game = simulate(g)
     assert counted == 3 and not stops
-    a_huir = [t for t, k, s in game.presses if k == "A" and s == "battle_menu:huir"]
+    a_huir = [t for t, k, s in game.presses if k == "A" and s == "battle_menu:run"]
     gaps = [min(a - v for a in a_huir if a >= v) for v in game.verdicts]
     assert max(gaps) <= 0.6, gaps
 
@@ -253,7 +253,7 @@ def test_camp_menu_double_right_with_one_dropped():
     g.drop_right_once = True
     counted, stops, brain, game = simulate(g)
     assert counted == 3 and not stops
-    assert not [p for p in game.presses if p[1] == "A" and p[2] != "camp_menu:salir" and p[2].startswith("camp_menu")]
+    assert not [p for p in game.presses if p[1] == "A" and p[2] != "camp_menu:leave" and p[2].startswith("camp_menu")]
 
 
 def test_slow_verdict_still_flees():
