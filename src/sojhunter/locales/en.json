@@ -233,5 +233,21 @@
   "ui.hide": "Hide",
   "ui.cancel": "Cancel",
   "ui.language": "Language",
-  "setup.pad_choose": "Choose the ESP32's port and press Test."
+  "setup.pad_choose": "Choose the ESP32's port and press Test.",
+  "near.aria": "Near misses",
+  "near.title": "Near misses",
+  "near.count": "{n} clips · max. {keep}",
+  "near.save": "Save a clip",
+  "near.from": "from sparkles",
+  "near.explain": "Normal encounters whose sparkles came close to the stop threshold (1.0). Useful to see what raises them.",
+  "near.empty": "None yet.",
+  "near.item": "#{n} · sparkles",
+  "near.view": "Play",
+  "near.today": "Today {time}",
+  "near.player_title": "Encounter {n} · sparkles {score}",
+  "near.player_note": "{when} · Ran away: it was normal",
+  "near.prev": "Previous",
+  "near.next": "Next",
+  "ui.close": "Close",
+  "ui.result_near": "Normal · near miss"
 }

@@ -18,6 +18,7 @@ import datetime as dt
 import logging
 import os
 import queue
+import re
 import threading
 import time
 
@@ -60,13 +61,30 @@ NEAR_MISS_KEEP = 30         # newest clips kept; older ones are deleted
 NEAR_MISS_LEAD = 1.0        # seconds of video before the white flash
 
 
+NEAR_MISS_RE = re.compile(r"^(\d{8})-(\d{6})-near-miss-(\d+)-(\d+\.\d+)\.mp4$")
+
+
 def near_miss_name(n: int, alpha: float) -> str:
     return f"{dt.datetime.now():%Y%m%d-%H%M%S}-near-miss-{n}-{alpha:.2f}.mp4"
 
 
+def list_near_misses(folder) -> list[dict]:
+    """The finished near-miss clips, newest first: name, encounter number, score and time."""
+    out = []
+    for f in folder.glob("*-near-miss-*.mp4"):
+        m = NEAR_MISS_RE.match(f.name)
+        if not m:
+            continue        # e.g. one still being written (.partial.mp4)
+        d, t, n, score = m.groups()
+        out.append({"name": f.name, "n": int(n), "score": float(score),
+                    "time": f"{d[:4]}-{d[4:6]}-{d[6:]}T{t[:2]}:{t[2:4]}:{t[4:]}"})
+    return sorted(out, key=lambda c: c["name"], reverse=True)
+
+
 def prune_near_misses(folder, keep: int = NEAR_MISS_KEEP) -> list:
     """Delete all but the newest `keep` near-miss clips (names start with their time)."""
-    old = sorted(folder.glob("*-near-miss-*.mp4"))[:-keep] if keep else []
+    done = sorted(f for f in folder.glob("*-near-miss-*.mp4") if NEAR_MISS_RE.match(f.name))
+    old = done[:-keep] if keep else []
     for f in old:
         try:
             f.unlink()
@@ -76,10 +94,18 @@ def prune_near_misses(folder, keep: int = NEAR_MISS_KEEP) -> list:
 
 
 def _save_near_miss(data: bytes, path):
-    if encode_clip(data, path, background=True):
-        log.info("near-miss clip saved: %s", path.name)
-    else:
-        log.warning("near-miss clip failed: %s", path.name)
+    # Written under another name first, so a half-written clip is never listed or played.
+    part = path.with_name(path.stem + ".partial.mp4")
+    try:
+        if encode_clip(data, part, background=True):
+            part.replace(path)
+            log.info("near-miss clip saved: %s", path.name)
+        else:
+            log.warning("near-miss clip failed: %s", path.name)
+    except OSError as e:
+        log.warning("near-miss clip failed: %s: %s", path.name, e)
+    finally:
+        part.unlink(missing_ok=True)
     prune_near_misses(path.parent)
 
 

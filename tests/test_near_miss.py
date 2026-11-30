@@ -90,3 +90,45 @@ def test_clip_route_serves_only_clips(monkeypatch, tmp_path):
     assert web.get("/clips/notes.txt").status_code == 404
     assert web.get("/clips/missing.mp4").status_code == 404
     assert web.get("/clips/..%5Csettings.mp4").status_code == 404
+
+
+def test_list_newest_first_and_only_finished(tmp_path):
+    for n in ("20261130-101512-near-miss-1295-0.82.mp4", "20261130-093400-near-miss-1207-0.85.mp4",
+              "20261130-101600-near-miss-1300-0.90.partial.mp4", "20261130-005504-shiny.mp4"):
+        (tmp_path / n).write_bytes(b"x")
+    clips = runner.list_near_misses(tmp_path)
+    assert [c["n"] for c in clips] == [1295, 1207]
+    assert clips[0] == {"name": "20261130-101512-near-miss-1295-0.82.mp4", "n": 1295, "score": 0.82,
+                        "time": "2026-11-30T10:15:12"}
+
+
+def test_save_writes_under_a_partial_name_first(monkeypatch, tmp_path):
+    seen = []
+
+    def fake_encode(data, path, background=False):
+        seen.append((path.name, background))
+        path.write_bytes(data)
+        return True
+
+    monkeypatch.setattr(runner, "encode_clip", fake_encode)
+    final = tmp_path / "20261130-101512-near-miss-1295-0.82.mp4"
+    runner._save_near_miss(b"video", final)
+    assert seen == [("20261130-101512-near-miss-1295-0.82.partial.mp4", True)]
+    assert [p.name for p in tmp_path.iterdir()] == [final.name] and final.read_bytes() == b"video"
+
+
+def test_failed_save_leaves_nothing(monkeypatch, tmp_path):
+    def fake_encode(data, path, background=False):
+        path.write_bytes(b"half")
+        return False
+
+    monkeypatch.setattr(runner, "encode_clip", fake_encode)
+    runner._save_near_miss(b"video", tmp_path / "20261130-101512-near-miss-1295-0.82.mp4")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_list_route(monkeypatch, tmp_path):
+    (tmp_path / "20261130-101512-near-miss-1295-0.82.mp4").write_bytes(b"x")
+    monkeypatch.setattr(server, "CLIPS", tmp_path)
+    d = server.make_server(types.SimpleNamespace()).test_client().get("/api/near-misses").get_json()
+    assert d["keep"] == runner.NEAR_MISS_KEEP and [c["n"] for c in d["clips"]] == [1295]

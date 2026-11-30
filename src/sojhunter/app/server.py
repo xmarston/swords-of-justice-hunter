@@ -10,6 +10,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 
 from .. import APP_NAME, i18n, notify
 from .. import settings as cfg
+from ..hunt.runner import NEAR_MISS_KEEP, list_near_misses
 from ..i18n import t
 from ..paths import CLIPS, UI
 from ..vision.capture import list_capture_devices
@@ -34,6 +35,10 @@ def make_server(app: App) -> Flask:
         if not name.endswith(".mp4") or "/" in name or "\\" in name or not (CLIPS / name).is_file():
             return Response(status=404)
         return send_from_directory(CLIPS, name, mimetype="video/mp4")
+
+    @web.get("/api/near-misses")
+    def api_near_misses():
+        return jsonify({"clips": list_near_misses(CLIPS) if CLIPS.is_dir() else [], "keep": NEAR_MISS_KEEP})
 
     @web.get("/favicon.ico")
     def favicon():
@@ -103,7 +108,9 @@ def make_server(app: App) -> Flask:
             except (TypeError, ValueError):
                 v = -1.0
             if not lo <= v <= hi:
-                return jsonify({"ok": False, "message": t("settings.near_miss_range", low=lo, high=hi)}), 400
+                comma = (lambda x: str(x).replace(".", ",")) if i18n.language() == "es" else str
+                msg = t("settings.near_miss_range", low=comma(lo), high=comma(hi))
+                return jsonify({"ok": False, "message": msg}), 400
             new["near_miss_at"] = v
         if "discord_webhook" in body:
             wh = str(body["discord_webhook"]).strip()

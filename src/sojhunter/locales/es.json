@@ -233,5 +233,21 @@
   "ui.hide": "Ocultar",
   "ui.cancel": "Cancelar",
   "ui.language": "Idioma",
-  "setup.pad_choose": "Elige el puerto del ESP32 y pulsa Probar."
+  "setup.pad_choose": "Elige el puerto del ESP32 y pulsa Probar.",
+  "near.aria": "Casi shiny",
+  "near.title": "Casi shiny",
+  "near.count": "{n} vídeos · máx. {keep}",
+  "near.save": "Guardar vídeo",
+  "near.from": "desde chispas",
+  "near.explain": "Encuentros normales cuyas chispas se acercaron al umbral de parada (1,0). Sirven para ver qué las sube.",
+  "near.empty": "Todavía no hay ninguno.",
+  "near.item": "#{n} · chispas",
+  "near.view": "Ver",
+  "near.today": "Hoy {time}",
+  "near.player_title": "Encuentro {n} · chispas {score}",
+  "near.player_note": "{when} · Huyó: era normal",
+  "near.prev": "Anterior",
+  "near.next": "Siguiente",
+  "ui.close": "Cerrar",
+  "ui.result_near": "Normal · casi shiny"
 }

@@ -120,6 +120,7 @@ function render(s) {
 
   renderBanner(s);
   renderRows(s);
+  watchNear(s);
 
   const padOff = s.running || padBusy;
   document.querySelectorAll("#pad .pk").forEach((b) => { b.disabled = padOff; });
@@ -190,17 +191,20 @@ function renderRows(s) {
   }
   for (const r of s.recent) {
     const tr = document.createElement("tr");
+    const near = r.flee && !!r.clip;      // a near miss whose clip was kept
     const cells = [
       fmtNum(r.n),
       r.time,
-      r.flee ? T("ui.result_normal") : T("ui.result_odd", { reasons: (r.reasons || []).join("; ") }),
-      fmtDec(r.sparkle, 1),
+      near ? T("ui.result_near")
+        : r.flee ? T("ui.result_normal") : T("ui.result_odd", { reasons: (r.reasons || []).join("; ") }),
+      fmtDec(r.sparkle, near ? 2 : 1),
       r.gap === null ? "—" : fmtDec(r.gap, 2) + " s",
     ];
     cells.forEach((text, i) => {
       const td = document.createElement("td");
       td.textContent = text;
-      if (i === 2) td.className = r.flee ? "ok" : "warn";
+      if (i === 2) td.className = near ? "near-result" : r.flee ? "ok" : "warn";
+      if (i === 3 && near) td.className = "near-score";
       tr.append(td);
     });
     rows.append(tr);
@@ -409,6 +413,7 @@ document.querySelectorAll(".lang button").forEach((b) => {
     if (!r.ok) return;
     await loadI18n();
     oddsKey = "";
+    renderNear();
     formLoaded = false;
     if (state) render(state);
     loadOptions();
@@ -424,7 +429,8 @@ function fillForm(cfg) {
   setSelect("setupCapture", cfg.capture);
   $("max_encounters").value = cfg.max_encounters || "";
   $("discord_every").value = cfg.discord_every || "";
-  for (const k of ["beep", "save_clip", "switch_capture", "lan"]) $(k).checked = !!cfg[k];
+  for (const k of ["beep", "save_clip", "switch_capture", "lan", "near_miss_clips"]) $(k).checked = !!cfg[k];
+  $("near_miss_at").value = cfg.near_miss_at ?? 0.8;
   $("discord_webhook").placeholder = cfg.discord_set
     ? T("ui.webhook_set", { hint: cfg.discord_hint })
     : "https://discord.com/api/webhooks/…";
@@ -750,6 +756,108 @@ $("setupDone").addEventListener("click", async () => {
   if (p && !p.calibrated && !p.encounters) openNewHunt();
 });
 
+// ---------------------------------------------------------------- near misses
+// Design option 2 ("panel con sus vídeos"): the kept clips in their own panel, played in a dialog.
+let nearClips = [];
+let nearKeep = 30;
+let nearKey = "";
+let nearSeen = undefined;    // newest clip named in the encounter history
+let nearIdx = 0;
+
+async function loadNear() {
+  try {
+    const r = await fetch("/api/near-misses", { cache: "no-store" });
+    const d = await r.json();
+    nearClips = d.clips || [];
+    nearKeep = d.keep || nearKeep;
+  } catch (e) { return; }
+  renderNear();
+}
+
+// A new clip is announced with its encounter and written a few seconds later.
+function watchNear(s) {
+  const newest = (s.recent || []).find((r) => r.clip);
+  const name = newest ? newest.clip : null;
+  if (nearSeen === undefined) { nearSeen = name; return; }
+  if (name && name !== nearSeen) {
+    nearSeen = name;
+    setTimeout(loadNear, 5000);
+    setTimeout(loadNear, 15000);
+  }
+}
+
+function nearWhen(c) {
+  const d = new Date(c.time);
+  if (isNaN(d)) return "";
+  const time = d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? T("near.today", { time }) : fmtDate(c.time) + " " + time;
+}
+
+function renderNear(force) {
+  const key = LANG + "|" + nearClips.map((c) => c.name).join(",");
+  if (key === nearKey && !force) return;
+  nearKey = key;
+  $("nearCount").textContent = T("near.count", { n: nearClips.length, keep: nearKeep });
+  const list = $("nearList");
+  list.replaceChildren();
+  if (!nearClips.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = T("near.empty");
+    list.append(li);
+    return;
+  }
+  nearClips.forEach((c, i) => {
+    const li = document.createElement("li");
+    const info = document.createElement("span");
+    info.className = "near-item";
+    const title = document.createElement("strong");
+    const score = document.createElement("span");
+    score.textContent = fmtDec(c.score, 2);
+    title.append(T("near.item", { n: fmtNum(c.n) }) + " ", score);
+    const when = document.createElement("span");
+    when.className = "hint";
+    when.textContent = nearWhen(c);
+    info.append(title, when);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn play";
+    btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2 L10 6 L3 10 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    btn.append(T("near.view"));
+    btn.addEventListener("click", () => openNear(i));
+    li.append(info, btn);
+    list.append(li);
+  });
+}
+
+function openNear(i) {
+  if (!nearClips.length) return;
+  nearIdx = Math.max(0, Math.min(nearClips.length - 1, i));
+  const c = nearClips[nearIdx];
+  $("nearTitle").textContent = T("near.player_title", { n: fmtNum(c.n), score: fmtDec(c.score, 2) });
+  $("nearNote").textContent = T("near.player_note", { when: nearWhen(c) }) + " · data\\clips\\" + c.name;
+  $("nearVideo").src = "/clips/" + encodeURIComponent(c.name);
+  $("nearPrev").disabled = nearIdx === 0;
+  $("nearNext").disabled = nearIdx === nearClips.length - 1;
+  if (!$("nearPlayer").open) $("nearPlayer").showModal();
+}
+
+$("nearPrev").addEventListener("click", () => openNear(nearIdx - 1));
+$("nearNext").addEventListener("click", () => openNear(nearIdx + 1));
+$("nearClose").addEventListener("click", () => $("nearPlayer").close());
+$("nearPlayer").addEventListener("close", () => {
+  $("nearVideo").pause();
+  $("nearVideo").removeAttribute("src");
+  $("nearVideo").load();
+});
+$("near_miss_clips").addEventListener("change", (e) => saveSetting("near_miss_clips", e.target.checked));
+$("near_miss_at").addEventListener("change", async (e) => {
+  const r = await saveSetting("near_miss_at", e.target.value);
+  say("nearMsg", r.ok ? "" : r.message || T("ui.save_failed"), "error");
+  if (!r.ok) formLoaded = false;       // put the saved value back
+});
+
 // Popovers close on an outside click or Escape.
 document.addEventListener("click", () => {
   if (!$("campPicker").hidden) openCampPicker(false);
@@ -775,5 +883,5 @@ async function poll() {
 // Closing the window lets the app finish (it stops a running hunt safely).
 window.addEventListener("pagehide", () => navigator.sendBeacon("/api/bye"));
 
-loadI18n().then(poll).then(loadOptions);
+loadI18n().then(poll).then(loadOptions).then(loadNear);
 setInterval(poll, 1000);
