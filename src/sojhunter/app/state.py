@@ -28,14 +28,15 @@ from typing import TYPE_CHECKING, Any, TypedDict
 from sojhunter import i18n
 from sojhunter import settings as cfg
 from sojhunter.app import pad as padcheck
-from sojhunter.app.alerts import DiscordAlerts
+from sojhunter.app.alerts import DiscordAlerts, Summary
 from sojhunter.app.frames import VIEW_WIDTH, decode_half, view_frame
 from sojhunter.app.history import RECENT_SHOWN, EncounterHistory, make_record
 from sojhunter.device import controller as c
 from sojhunter.hunt import profiles
 from sojhunter.hunt.runner import Hunter
 from sojhunter.i18n import language, t
-from sojhunter.paths import DATA
+from sojhunter.paths import CLIPS, DATA
+from sojhunter.updates import UpdateChecker
 from sojhunter.vision.capture import Capture
 from sojhunter.vision.detectors import classify
 from sojhunter.winutil import beep
@@ -66,6 +67,19 @@ LAN_PROBE = (
     1,
 )  # nothing is sent: it only picks the outgoing interface
 RATE_UNKNOWN = "—"  # rate text while fewer than two encounters have been timed
+ASLEEP_PROBE_EVERY = 60.0  # seconds between console checks while a shiny waits
+# Catching from the app (design option 2): X opens the Poké Balls, LEFT/RIGHT pick one,
+# A throws it, B closes the list. Each press is checked against the screen first.
+CATCH_KEYS = {
+    "open": "X",
+    "left": "LEFT",
+    "right": "RIGHT",
+    "throw": "A",
+    "cancel": "B",
+}
+CATCH_SETTLE = 0.8  # seconds for the screen to change after a catch press
+CATCH_FRAMES = DATA / "debug" / "catch"  # what each press led to, to teach it the balls
+CATCH_FRAMES_KEPT = 60
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +150,15 @@ class App:
         self.history = EncounterHistory(HISTORY)
         self.session_times: list[float] = []
         self.alerts = DiscordAlerts(lambda: self.settings)
+        self.summary_from: tuple[float, int] | None = (
+            None  # (time, encounter n) of the period
+        )
+        self.summary_near = 0  # near misses in the period
+        self.asleep_alerted = False  # the console-asleep alert went out for this stop
+        self.asleep_probe_at = 0.0
+        self.catch_phase: str | None = None  # None (battle menu), "balls" or "thrown"
+        # The checker only runs when started (see main); tests never reach GitHub.
+        self.updates = UpdateChecker(lambda: self.settings["check_updates"])
 
     # ------------------------------------------------------------------ settings
     def _patch_settings(self, **changes: Any) -> None:  # noqa: ANN401 - any setting
@@ -154,6 +177,7 @@ class App:
             if error:
                 return False, error
             capture_changed = new["capture"] != self.settings["capture"]
+            updates_on = new["check_updates"] and not self.settings["check_updates"]
             try:
                 self.settings = cfg.save(new)
             except OSError:
@@ -163,6 +187,8 @@ class App:
             self._tune_hunter()
         if capture_changed:
             threading.Thread(target=self.restart_capture, daemon=True).start()
+        if updates_on:
+            self.updates.poke()
         return True, "ok"
 
     def _tune_hunter(self) -> None:
@@ -253,7 +279,33 @@ class App:
             return None
         if key != last:
             self.check_pad()
+        self._watch_asleep()
         return key
+
+    def _watch_asleep(self) -> None:
+        """While a possible shiny waits, alert once if the Switch stops seeing the controller.
+
+        That is what happens when it falls asleep, and unlike the screen it is not fooled
+        by the user catching the Pokémon by hand. Read-only: never resets the ESP32.
+        """
+        due = time.monotonic() - self.asleep_probe_at >= ASLEEP_PROBE_EVERY
+        if self.asleep_alerted or not self.awaiting_review or not due:
+            return
+        if (
+            self._screen() == "overworld"
+        ):  # the battle is over (caught or run from by hand)
+            self.asleep_alerted = True
+            return
+        with self._pad_lock:
+            if self.running or self.manual is not None:  # the manual pad holds the port
+                return
+            self.asleep_probe_at = time.monotonic()
+            pad = padcheck.probe_pad(self.settings["port"])
+            self.pad = pad
+        if pad["key"] == "pad.not_seen":
+            log.info("the console no longer sees the controller while a stop waits")
+            self.asleep_alerted = True
+            self.alerts.console_asleep(self.profile.encounters)
 
     def _manual_idle(self) -> bool:
         idle = time.monotonic() - self.manual_used > MANUAL_IDLE_CLOSE
@@ -304,24 +356,35 @@ class App:
         with self._pad_lock:
             if self.running:
                 return False, t("manual.stop_first")
-            try:
-                pad = self._manual_pad()
-            except Exception as e:  # noqa: BLE001 - any failure to connect means "the Switch does not see it"
-                self._close_manual()
-                log.warning("manual pad connect failed: %s", e)
-                return False, t("manual.not_seen")
-            note = ""
-            if self.fresh_reset:
-                self.fresh_reset = False
-                note = " " + t("manual.first_press")
-            try:
-                return self._send_manual(pad, key, note)
-            except Exception as e:
-                self._close_manual()
-                log.exception("manual press failed")
-                return False, t("manual.error", error=e)
-            finally:
-                self.manual_used = time.monotonic()
+            return self._with_manual_pad(
+                lambda pad, note: self._send_manual(pad, key, note)
+            )
+
+    def _with_manual_pad(
+        self, send: Callable[[c.Controller, str], tuple[bool, str]]
+    ) -> tuple[bool, str]:
+        """Run `send(pad, note)` on the manual pad. Call with _pad_lock held.
+
+        `note` is the warning to append when this is the first press after a reset.
+        """
+        try:
+            pad = self._manual_pad()
+        except Exception as e:  # noqa: BLE001 - any failure to connect means "the Switch does not see it"
+            self._close_manual()
+            log.warning("manual pad connect failed: %s", e)
+            return False, t("manual.not_seen")
+        note = ""
+        if self.fresh_reset:
+            self.fresh_reset = False
+            note = " " + t("manual.first_press")
+        try:
+            return send(pad, note)
+        except Exception as e:
+            self._close_manual()
+            log.exception("manual press failed")
+            return False, t("manual.error", error=e)
+        finally:
+            self.manual_used = time.monotonic()
 
     def _send_manual(self, pad: c.Controller, key: str, note: str) -> tuple[bool, str]:
         if key == "FLEE":
@@ -350,6 +413,95 @@ class App:
             _press(pad, "UP" if s == "battle_menu:fight" else "DOWN")
             time.sleep(FLEE_CURSOR_WAIT)
         return False, t("manual.flee_cursor")
+
+    # ------------------------------------------------------------------ catching
+    def catch(self, action: str) -> tuple[bool, str]:
+        """One step of catching the Pokémon of a review stop from the app.
+
+        "open" presses X on the battle menu; "left"/"right" move through the balls; "throw"
+        presses A and "cancel" presses B, both only while the ball list is open. The
+        screen is read before every press: A or B on the battle menu would pick
+        FIGHT/RUN or move the cursor, so they are refused there.
+        """
+        key = CATCH_KEYS.get(action)
+        if key is None:
+            return False, t("manual.unknown_key")
+        with (
+            self._hunt_lock,
+            self._pad_lock,
+        ):  # no start, resume or other press meanwhile
+            if self.running:
+                return False, t("manual.stop_first")
+            if not self.awaiting_review:
+                return False, t("catch.no_stop")
+            if not (self.cap and self.cap.alive):
+                return False, t("catch.no_capture")
+            refused = self._catch_refusal(action, self._screen() or "")
+            if refused:
+                return refused
+            return self._with_manual_pad(
+                lambda pad, note: self._catch_press(pad, action, key, note)
+            )
+
+    def _catch_refusal(self, action: str, screen: str) -> tuple[bool, str] | None:
+        """Why `action` must not be pressed on `screen`, or None when it is safe."""
+        on_menu = screen.startswith("battle_menu:")
+        if action == "open":
+            return None if on_menu else (False, t("catch.no_menu"))
+        if self.catch_phase != "balls":
+            return False, t("catch.open_first")
+        if not screen:  # no fresh frame, or one that can't be read: never press blind
+            return False, t("catch.no_picture")
+        if screen == "overworld":
+            self.catch_phase = None
+            return False, t("catch.battle_over")
+        if on_menu:  # the list closed by itself (or never opened)
+            self.catch_phase = None
+            return False, t("catch.list_closed")
+        return None
+
+    def _catch_press(
+        self, pad: c.Controller, action: str, key: str, note: str
+    ) -> tuple[bool, str]:
+        ok, message = self._catch_result(pad, action, key)
+        return ok, message + note
+
+    def _catch_result(
+        self, pad: c.Controller, action: str, key: str
+    ) -> tuple[bool, str]:
+        _press(pad, key)
+        log.info("catch: %s (%s)", action, key)
+        time.sleep(CATCH_SETTLE)
+        after = time.monotonic()
+        screen = self._screen(after) or ""
+        self._keep_catch_frame(action)
+        if action == "open":
+            if screen.startswith("battle_menu:"):
+                return False, t("catch.not_opened")
+            self.catch_phase = "balls"
+            return True, t("catch.opened")
+        if action == "throw":
+            self.catch_phase = "thrown"
+            return True, t("catch.thrown")
+        if action == "cancel":
+            self.catch_phase = None
+            return True, t("catch.cancelled")
+        return True, t("manual.sent", button=key)
+
+    def _keep_catch_frame(self, action: str) -> None:
+        """Save the frame a catch press led to (the ball list), to learn its look later."""
+        cap = self.cap
+        jpg = cap.latest_jpeg()[2] if cap else None
+        if not jpg:
+            return
+        try:
+            CATCH_FRAMES.mkdir(parents=True, exist_ok=True)
+            name = f"{dt.datetime.now():%Y%m%d-%H%M%S-%f}-{action}.jpg"
+            (CATCH_FRAMES / name).write_bytes(jpg)
+            for old in sorted(CATCH_FRAMES.glob("*.jpg"))[:-CATCH_FRAMES_KEPT]:
+                old.unlink(missing_ok=True)
+        except OSError:
+            log.warning("could not keep the catch frame", exc_info=True)
 
     def resume(self) -> tuple[bool, str]:
         """After a "check" stop the user judged not shiny: flee, wait for the map, hunt again."""
@@ -394,6 +546,8 @@ class App:
             with self._lock:
                 self.last_stop = None
                 self.session_times = []
+                self.summary_from, self.summary_near = None, 0
+                self.catch_phase = None
                 self.profile = profiles.current(
                     self.profile.id
                 )  # edits made while stopped
@@ -538,12 +692,34 @@ class App:
             self.session_times.append(time.time())
         rec = make_record(data["n"], self.profile.id, result, data.get("clip"))
         self.history.append(rec)
-        every = self.settings["discord_every"]
-        if result.flee and every and data["n"] % every == 0:
-            self.alerts.progress(data["n"], self.rate_text())
+        n = data["n"]
+        clip = data.get("clip")
+        at = cfg.near_miss_at(self.settings)
+        if clip and at is not None:
+            self.summary_near += 1
+            self.alerts.near_miss(n, result.max_sparkle, at, CLIPS / clip)
+        self._maybe_summary(n)
+
+    def _maybe_summary(self, n: int) -> None:
+        """Send the periodic summary when its interval has passed (checked per encounter)."""
+        now = time.monotonic()
+        if self.summary_from is None:
+            self.summary_from = (now, n - 1)
+            return
+        since, first = self.summary_from
+        hours = self.settings["discord_summary_hours"]
+        if now - since < hours * 3600:
+            return
+        self.alerts.summary(
+            Summary(hours, first, n, self.rate_text(), self.summary_near)
+        )
+        self.summary_from, self.summary_near = (now, n), 0
 
     def _on_stop(self, data: dict[str, Any]) -> None:
         kind = data["kind"]
+        self.asleep_alerted = False
+        self.asleep_probe_at = time.monotonic()
+        self.catch_phase = None
         self.last_stop = {
             "kind": kind,
             "reason": data["reason"],
@@ -612,6 +788,8 @@ class App:
                 "discord_hint": ("…" + webhook[-6:]) if webhook else "",
             },
             "lan_url": f"http://{lan_ip()}:{self.http_port}" if s["lan"] else None,
+            "update": self.updates.latest if s["check_updates"] else None,
+            "catch": self.catch_phase,
         }
 
     def frame_jpeg(self, width: int = VIEW_WIDTH) -> bytes | None:

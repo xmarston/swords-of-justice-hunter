@@ -106,6 +106,18 @@
         <span id="padText" class="grow" data-i18n="pad.checking">Comprobando el mando…</span>
         <button id="checkPad" class="btn small" type="button" data-i18n="ui.check">Comprobar</button>
       </div>
+      <!-- Controller help: design option 1 (the steps replace the one-line status in place). -->
+      <div id="padHelp" class="pad-help" aria-live="polite" hidden>
+        <strong data-i18n="pad.help_title">La Switch no ve el mando</strong>
+        <span id="padHelpIntro"></span>
+        <ol>
+          <li><strong data-i18n="pad.help_step1">Quita el cable USB del ESP32 y vuelve a conectarlo.</strong> <span class="muted" data-i18n="pad.help_step1_more">Es lo que lo arregla casi siempre. Espera 5 s y pulsa Comprobar.</span></li>
+          <li data-i18n="pad.help_step2">Mira que la Switch esté encendida y en el juego, no dormida (si la capturadora dice «No Signal», está dormida).</li>
+          <li data-i18n="pad.help_step3">En la Switch: Ajustes de la consola → Mandos y accesorios (Mandos y sensores en la Switch 1) → «Comunicación por cable del mando Pro»: activada.</li>
+          <li data-i18n="pad.help_step4">Cierra SerialPrograms u otro programa que use el puerto.</li>
+        </ol>
+        <button id="padHelpCheck" class="btn small warn" type="button" data-i18n="pad.help_check">Ya está, comprobar</button>
+      </div>
       <label><span data-i18n="ui.capture">Capturadora</span>
         <select id="capture" name="capture"></select>
       </label>
@@ -124,15 +136,14 @@
       <label class="check"><input id="switch_capture" name="switch_capture" type="checkbox"><span data-i18n="ui.switch_capture">Grabar en la Switch si para</span></label>
       <label class="check"><input id="lan" name="lan" type="checkbox"><span data-i18n="ui.lan">Ver desde el móvil</span></label>
       <p id="lanNote" class="hint" hidden></p>
+      <label class="check"><input id="check_updates" name="check_updates" type="checkbox"><span data-i18n="ui.check_updates">Buscar versiones nuevas</span></label>
 
       <h2 class="sub" data-i18n="ui.discord">DISCORD</h2>
       <label><span data-i18n="ui.webhook">Webhook</span>
         <input id="discord_webhook" name="discord_webhook" type="password" placeholder="https://discord.com/api/webhooks/…">
       </label>
-      <label><span data-i18n="ui.discord_every">Aviso de progreso cada N encuentros</span>
-        <input id="discord_every" name="discord_every" type="number" min="0" placeholder="Nunca" data-i18n-placeholder="ui.never">
-      </label>
       <div class="row">
+        <button id="chooseAlerts" class="btn small" type="button" aria-haspopup="dialog" data-i18n="ui.discord_choose">Elegir avisos…</button>
         <button id="testDiscord" class="btn small" type="button" data-i18n="ui.test">Probar</button>
         <span id="discordMsg" class="hint"></span>
       </div>
@@ -153,6 +164,14 @@
   </div>
 
   <main class="main">
+    <!-- New version notice: design option 2 (a strip above everything, hidden while hunting). -->
+    <div id="updateBar" class="update-bar" role="status" hidden>
+      <i class="dot ok"></i>
+      <span class="grow"><strong id="updateTitle"></strong> <span id="updateText" class="muted"></span></span>
+      <a id="updateNotes" class="btn small" target="_blank" rel="noopener noreferrer" data-i18n="update.notes">Novedades</a>
+      <a id="updateGet" class="btn small ok" target="_blank" rel="noopener noreferrer" data-i18n="update.download">Descargar ↗</a>
+      <button id="updateHide" class="btn small icon" type="button" aria-label="Cerrar" data-i18n-aria-label="ui.close">✕</button>
+    </div>
     <!-- Hunt card on top: design option 2 ("tarjeta de caza arriba"). -->
     <section class="hunt" aria-label="Caza actual" data-i18n-aria-label="hunt.current">
       <div class="hunt-name grow">
@@ -193,6 +212,7 @@
           <span id="bannerClip" class="clip"></span>
           <div class="row">
             <button id="bannerRecal" class="btn small warn" type="button" hidden data-i18n="hunt.recalibrate">Recalibrar</button>
+            <button id="bannerCatch" class="btn small warn" type="button" hidden aria-haspopup="dialog" data-i18n="catch.button">Capturar…</button>
             <button id="bannerResume" class="btn small" type="button" hidden data-i18n="stop.resume">No es shiny, seguir</button>
             <span class="grow"></span>
             <button id="bannerHide" class="btn small ghost" type="button" data-i18n="ui.hide">Ocultar</button>
@@ -324,6 +344,100 @@
       <button class="btn small accent" type="submit" value="ok" data-i18n="hunt.create">Crear</button>
     </div>
   </form>
+</dialog>
+
+<!-- Catching: design option 2 (big live view and a stepper; every press checked first). -->
+<dialog id="catchDialog" class="dialog catch" aria-labelledby="catchTitle">
+  <div class="catch-body">
+    <div class="catch-view">
+      <h2 id="catchTitle" data-i18n="catch.title">Capturar el Pokémon</h2>
+      <img id="catchLive" alt="Imagen en directo de la capturadora" data-i18n-alt="ui.live">
+      <p class="hint" data-i18n="catch.live_note">La imagen en directo. Todo lo que pulsa la app se ve aquí.</p>
+    </div>
+    <div class="catch-side">
+      <ol class="catch-steps">
+        <li id="catchStep1" class="catch-step"><span class="catch-mark">1</span><div><strong data-i18n="catch.step1_title">Abrir las Poké Balls</strong><span data-i18n="catch.step1_text">Pulsa X en el menú de combate.</span></div></li>
+        <li id="catchStep2" class="catch-step"><span class="catch-mark">2</span><div><strong data-i18n="catch.step2_title">Elegir la Master Ball</strong><span data-i18n="catch.step2_text">Pasa de ball en ball con ◀ ▶ mirando la imagen hasta que esté la Master Ball.</span></div></li>
+        <li id="catchStep3" class="catch-step"><span class="catch-mark">3</span><div><strong data-i18n="catch.step3_title">Lanzar</strong><span data-i18n="catch.step3_text">Con la Master Ball elegida, pulsa Lanzar: te pido confirmación antes de pulsar A.</span></div></li>
+      </ol>
+      <div class="grow"></div>
+      <button id="catchOpen" class="btn warn" type="button" data-i18n="catch.open_btn">Abrir las Poké Balls (X)</button>
+      <div id="catchPick" class="row" hidden>
+        <button id="catchLeft" class="btn small icon" type="button" aria-label="Ball anterior (◀)" data-i18n-aria-label="catch.prev">◀</button>
+        <button id="catchRight" class="btn small icon" type="button" aria-label="Ball siguiente (▶)" data-i18n-aria-label="catch.next">▶</button>
+        <button id="catchThrow" class="btn warn grow" type="button" data-i18n="catch.throw_btn">Lanzar la ball elegida (A)</button>
+      </div>
+      <p id="catchDone" class="hint good" hidden data-i18n="catch.done">Lanzada. Mira la imagen: si sale «¡Capturado!», enhorabuena.</p>
+      <p id="catchMsg" class="hint" hidden></p>
+      <button id="catchCancel" class="btn small" type="button" data-i18n="catch.cancel_btn">Cancelar (B)</button>
+      <button id="catchClose" class="btn small" type="button" data-i18n="ui.close">Cerrar</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Discord alerts: design option 2 (each real message with its switch). -->
+<dialog id="alertsDialog" class="dialog wide" aria-labelledby="alertsTitle">
+  <div class="alerts">
+    <div class="player-head">
+      <h2 id="alertsTitle" data-i18n="alerts.title">Avisos de Discord</h2>
+      <button id="alertsClose" class="btn small icon" type="button" aria-label="Cerrar" data-i18n-aria-label="ui.close"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2 L12 12 M12 2 L2 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    </div>
+    <p class="hint" data-i18n="alerts.intro">Así llegan los mensajes. Elige cuáles quieres.</p>
+    <div class="alert-grid">
+      <div class="alert-card" data-alert="shiny">
+        <div class="alert-head">
+          <span id="alertName_shiny" class="grow" data-i18n="alerts.shiny">Posible shiny</span>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="alertName_shiny" data-setting="shiny" disabled><span></span></button>
+        </div>
+        <div class="embed shiny">
+          <strong class="embed-title"></strong>
+          <span class="embed-body"></span>
+          <span class="embed-extra" data-i18n="alerts.shiny_extra">Foto + vídeo de 20 s · no se puede apagar</span>
+        </div>
+      </div>
+      <div class="alert-card" data-alert="discord_problems">
+        <div class="alert-head">
+          <span id="alertName_discord_problems" class="grow" data-i18n="alerts.problems">Problemas</span>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="alertName_discord_problems" data-setting="discord_problems"><span></span></button>
+        </div>
+        <div class="embed discord_problems">
+          <strong class="embed-title"></strong>
+          <span class="embed-body"></span>
+          <span class="embed-extra" data-i18n="alerts.problems_extra">También: capturadora perdida, mando desconectado, la caza parada por un error</span>
+        </div>
+      </div>
+      <div class="alert-card" data-alert="discord_near">
+        <div class="alert-head">
+          <span id="alertName_discord_near" class="grow" data-i18n="alerts.near">Casi shiny</span>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="alertName_discord_near" data-setting="discord_near"><span></span></button>
+        </div>
+        <div class="embed discord_near">
+          <strong class="embed-title"></strong>
+          <span class="embed-body"></span>
+          <span class="embed-extra" data-i18n="alerts.near_extra">Con el vídeo del encuentro</span>
+        </div>
+      </div>
+      <div class="alert-card" data-alert="discord_summary">
+        <div class="alert-head">
+          <span id="alertName_discord_summary" class="grow" data-i18n="alerts.summary">Resumen periódico</span>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="alertName_discord_summary" data-setting="discord_summary"><span></span></button>
+        </div>
+        <div class="embed discord_summary">
+          <strong class="embed-title"></strong>
+          <span class="embed-body"></span>
+          <span class="embed-extra" data-i18n="alerts.summary_every_extra">Sustituye al aviso cada N encuentros</span>
+        </div>
+      </div>
+    </div>
+    <label class="row alerts-every"><span data-i18n="alerts.summary_every">Resumen cada</span>
+      <select id="discord_summary_hours" name="discord_summary_hours">
+        <option value="1" data-i18n="alerts.hours_1">1 hora</option>
+        <option value="3" data-i18n="alerts.hours_3">3 horas</option>
+        <option value="6" data-i18n="alerts.hours_6">6 horas</option>
+      </select>
+    </label>
+    <p id="alertsMsg" class="hint" hidden></p>
+  </div>
 </dialog>
 
 <dialog id="nearPlayer" class="dialog wide" aria-labelledby="nearTitle">

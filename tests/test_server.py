@@ -106,7 +106,14 @@ def test_start_conflict_is_a_409(client, fake_app):
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/settings", "/api/press", "/api/profiles", "/api/profiles/select"]
+    "path",
+    [
+        "/api/settings",
+        "/api/press",
+        "/api/catch",
+        "/api/profiles",
+        "/api/profiles/select",
+    ],
 )
 @pytest.mark.parametrize("body", ["[1, 2]", '"text"', "3", "null", "{broken", ""])
 def test_non_object_bodies_are_a_400(client, fake_app, path, body):
@@ -122,6 +129,13 @@ def test_the_body_is_read_without_a_json_content_type(client, fake_app):
     )
     assert r.status_code == 200
     assert fake_app.calls == [("press", "A")]
+
+
+def test_catch_passes_the_action_and_the_answer(client, fake_app):
+    r = client.post("/api/catch", json={"action": "open"}, base_url=ORIGIN)
+    assert r.status_code == 409
+    assert r.get_json() == {"ok": False, "message": "refused"}
+    assert fake_app.calls == [("catch", "open")]
 
 
 # ---------------------------------------------------------------------- clips
@@ -165,13 +179,18 @@ def saved() -> dict[str, Any]:
 def test_valid_changes_are_saved(web, app):
     r = save(
         web,
-        {"camp_slot": 4, "beep": False, "max_encounters": "120", "discord_every": 50},
+        {
+            "camp_slot": 4,
+            "beep": False,
+            "max_encounters": "120",
+            "discord_summary_hours": "6",
+        },
     )
     assert (r.status_code, r.get_json()) == (200, {"ok": True})
     assert app.settings["camp_slot"] == 4
     assert app.settings["beep"] is False
     assert saved()["max_encounters"] == 120
-    assert saved()["discord_every"] == 50
+    assert saved()["discord_summary_hours"] == 6
     assert set(saved()) == set(cfg.DEFAULTS)
 
 
@@ -233,14 +252,27 @@ def test_max_encounters(web, app, value, expected):
     assert app.settings["max_encounters"] == expected
 
 
-def test_discord_every_off_is_zero(web, app):
-    assert save(web, {"discord_every": "junk"}).status_code == 200
-    assert app.settings["discord_every"] == 0
+@pytest.mark.parametrize("hours", [0, 2, "junk", None, True, 24])
+def test_summary_hours_must_be_a_choice(web, app, hours):
+    r = save(web, {"discord_summary_hours": hours})
+    assert r.status_code == 400
+    assert app.settings["discord_summary_hours"] == 3
 
 
 @pytest.mark.parametrize(
     "flag",
-    ["beep", "save_clip", "switch_capture", "lan", "setup_done", "near_miss_clips"],
+    [
+        "beep",
+        "save_clip",
+        "switch_capture",
+        "lan",
+        "setup_done",
+        "near_miss_clips",
+        "check_updates",
+        "discord_problems",
+        "discord_near",
+        "discord_summary",
+    ],
 )
 @pytest.mark.parametrize("value", ["false", "true", "", 0, 1, None, []])
 def test_flags_must_be_booleans(web, app, flag, value):
@@ -334,7 +366,7 @@ def test_state_keys(web):
     assert set(d) == {
         "running", "phase", "screen", "encounters", "profile", "calibration", "session",
         "rate", "last_stop", "controller_ok", "pad", "capture_ok", "capture_error",
-        "recent", "settings", "lan_url",
+        "recent", "settings", "lan_url", "update", "catch",
     }  # fmt: skip
     assert set(d["settings"]) == (set(cfg.DEFAULTS) - {"discord_webhook"}) | {
         "discord_set",

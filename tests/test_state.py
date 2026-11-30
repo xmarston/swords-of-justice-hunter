@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 import types
 from typing import Any, ClassVar
 
@@ -13,11 +14,12 @@ import numpy as np
 import pytest
 
 from conftest import run_in_threads
-from sojhunter import i18n, notify
+from sojhunter import i18n, notify, updates
 from sojhunter import settings as cfg
+from sojhunter.app import alerts as alerts_mod
 from sojhunter.app import frames, history, main, server, state
 from sojhunter.app import pad as padcheck
-from sojhunter.app.alerts import DiscordAlerts
+from sojhunter.app.alerts import DiscordAlerts, Summary
 from sojhunter.i18n import t
 
 OK_PAD = padcheck.status("ok", "pad.ok", "COM5", board="ESP32", port="COM5")
@@ -330,16 +332,75 @@ def test_stop_alerts(sent):
     assert {c["webhook"] for c in sent} == {hook}
 
 
-def test_start_and_progress_alerts(sent):
+def test_start_and_calibrated_alerts(sent):
     alerts = DiscordAlerts(lambda: dict(cfg.DEFAULTS))
     alerts.started("Hunt", 5, calibrated=False)
     alerts.started("Hunt", 5, calibrated=True)
-    alerts.progress(100, "27.5 s")
     alerts.calibrated("Hunt")
     assert t("discord.calibrate_first") in sent[0]["text"]
     assert t("discord.calibrate_first") not in sent[1]["text"]
-    assert sent[2]["title"] == t("discord.count_title", n=100)
-    assert sent[3]["title"] == t("discord.calibrated_title")
+    assert sent[2]["title"] == t("discord.calibrated_title")
+
+
+def test_optional_alerts_follow_their_settings(sent, tmp_path):
+    chosen = dict(cfg.DEFAULTS)
+    alerts = DiscordAlerts(lambda: chosen)  # type: ignore[arg-type, return-value]
+    clip = tmp_path / "near.mp4"
+    clip.write_bytes(b"mp4")
+    summary = Summary(3, 100, 486, "28.0 s", 2)
+    chosen.update(discord_problems=False, discord_near=False, discord_summary=False)
+    alerts.stopped("error", "why", 12, None, None)
+    alerts.console_asleep(12)
+    alerts.near_miss(7, 0.91, 0.8, clip)
+    alerts.summary(summary)
+    alerts.stopped("shiny", "why", 12, None, None)  # never optional
+    assert [c["kind"] for c in sent] == ["shiny"]
+
+    sent.clear()
+    chosen.update(discord_problems=True, discord_near=True, discord_summary=True)
+    alerts.stopped("error", "why", 12, None, None)
+    alerts.console_asleep(12)
+    alerts.summary(summary)
+    alerts.near_miss(7, 0.91, 0.8, clip)
+    deadline = time.monotonic() + 2
+    while len(sent) < 4 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    error, asleep, summ, near = sent
+    assert error["title"] == t("discord.error_title")
+    assert (asleep["title"], asleep["mention"]) == (t("discord.asleep_title"), True)
+    assert summ["title"] == t("discord.summary_title", hours=3)
+    assert "386" in summ["text"]
+    assert (near["title"], near["video"]) == (t("discord.near_title", n=7), str(clip))
+
+
+def test_a_near_miss_alert_waits_for_its_clip(sent, tmp_path, monkeypatch):
+    monkeypatch.setattr(alerts_mod, "CLIP_POLL", 0.01)
+    alerts = DiscordAlerts(lambda: {**cfg.DEFAULTS, "discord_near": True})
+    clip = tmp_path / "late.mp4"
+    alerts.near_miss(7, 0.91, 0.8, clip)
+    time.sleep(0.1)
+    assert sent == []  # still being written
+    clip.write_bytes(b"mp4")
+    deadline = time.monotonic() + 2
+    while not sent and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert sent[0]["video"] == str(clip)
+
+
+def test_a_near_miss_clip_that_never_comes_sends_the_text(sent, tmp_path, monkeypatch):
+    monkeypatch.setattr(alerts_mod, "CLIP_WAIT", 0.05)
+    monkeypatch.setattr(alerts_mod, "CLIP_POLL", 0.01)
+    alerts = DiscordAlerts(lambda: {**cfg.DEFAULTS, "discord_near": True})
+    alerts.near_miss(7, 0.91, 0.8, tmp_path / "never.mp4")
+    deadline = time.monotonic() + 2
+    while not sent and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert sent[0]["video"] is None
+
+
+def test_shiny_odds():
+    assert alerts_mod.seen_by(1 / 4096, 0) == 0
+    assert round(alerts_mod.seen_by(1 / 4096, 4096), 3) == 0.632
 
 
 # ---------------------------------------------------------------------- App basics
@@ -431,6 +492,18 @@ def test_capture_change_restarts_the_capture(app, monkeypatch):
     assert not restarted.wait(0.05)
     app.update_settings({"capture": "Card"})
     assert restarted.wait(2)
+
+
+def test_update_notice_follows_the_setting(app, monkeypatch):
+    app.updates.latest = updates.newer_release("v99.0.0")
+    assert app.state()["update"]["version"] == "99.0.0"
+    poked = []
+    monkeypatch.setattr(app.updates, "poke", lambda: poked.append(1))
+    app.update_settings({"check_updates": False})
+    assert app.state()["update"] is None
+    assert poked == []
+    app.update_settings({"check_updates": True})
+    assert poked == [1]  # turned back on: look again now
 
 
 def test_concurrent_updates_lose_nothing(app):
@@ -572,12 +645,14 @@ def test_resume_rules(ready, monkeypatch):
 # ---------------------------------------------------------------------- events from the hunt
 @pytest.fixture
 def events(app):
+    app.summaries, app.near, app.asleep, app.stopped = [], [], [], []
     app.alerts = types.SimpleNamespace(  # type: ignore[assignment]
         calibrated=lambda _name: None,
-        progress=lambda n, rate: app.progress.append((n, rate)),
+        summary=app.summaries.append,
+        near_miss=lambda *a: app.near.append(a),
+        console_asleep=app.asleep.append,
         stopped=lambda *a: app.stopped.append(a),
     )
-    app.progress, app.stopped = [], []
     return app
 
 
@@ -635,12 +710,76 @@ def test_encounter_event_keeps_going_when_the_history_cannot_be_written(events, 
     assert events.recent()[0]["n"] == 1
 
 
-def test_progress_every_n_normal_encounters(events):
-    events.settings = {**events.settings, "discord_every": 2}
-    for n in (1, 2, 3, 4):
-        events.on_event("encounter", {"n": n, "result": result(), "clip": None})
-    events.on_event("encounter", {"n": 6, "result": result(flee=False), "clip": None})
-    assert [n for n, _ in events.progress] == [2, 4]
+def test_summary_every_chosen_hours(events):
+    def age_period(seconds):
+        since, first = events.summary_from
+        events.summary_from = (since - seconds, first)
+
+    events.settings = {**events.settings, "discord_summary_hours": 1}
+    events.on_event("encounter", {"n": 11, "result": result(), "clip": None})
+    age_period(1800)
+    events.on_event("encounter", {"n": 12, "result": result(), "clip": "a.mp4"})
+    assert events.summaries == []
+    age_period(1800)
+    events.on_event("encounter", {"n": 13, "result": result(), "clip": None})
+    (s,) = events.summaries
+    assert (s.hours, s.first, s.last, s.near) == (1, 10, 13, 1)
+    age_period(3600)
+    events.on_event("encounter", {"n": 20, "result": result(), "clip": None})
+    assert (events.summaries[1].first, events.summaries[1].near) == (13, 0)
+
+
+def test_near_miss_events_alert_with_the_clip_path(events):
+    events.on_event("encounter", {"n": 5, "result": result(), "clip": "n5.mp4"})
+    events.on_event("encounter", {"n": 6, "result": result(), "clip": None})
+    ((n, _sparkle, at, clip),) = events.near
+    assert (n, at, clip.name) == (5, cfg.DEFAULTS["near_miss_at"], "n5.mp4")
+
+
+def test_console_asleep_alert_once_per_stop(events, monkeypatch):
+    probes = []
+
+    def probe(port, *, fix=False):
+        probes.append(fix)
+        return padcheck.status("warn", "pad.not_seen", port, port=port)
+
+    monkeypatch.setattr(padcheck, "probe_pad", probe)
+    monkeypatch.setattr(state, "ASLEEP_PROBE_EVERY", 0)
+    monkeypatch.setattr(events, "_screen", lambda _after=0.0: None)  # "No Signal"
+    events._watch_asleep()
+    assert probes == []  # nothing waits for the user
+    events.on_event(
+        "stop", {"kind": "shiny", "reason": "r", "clip": None, "snapshot": None}
+    )
+    events._watch_asleep()
+    events._watch_asleep()
+    assert probes == [False]  # read-only, and only until it alerted
+    assert events.asleep == [events.profile.encounters]
+
+
+def test_no_asleep_alert_once_the_battle_is_over(events, monkeypatch):
+    monkeypatch.setattr(padcheck, "probe_pad", lambda *_a, **_k: pytest.fail("probed"))
+    monkeypatch.setattr(state, "ASLEEP_PROBE_EVERY", 0)
+    monkeypatch.setattr(events, "_screen", lambda _after=0.0: "overworld")
+    events.on_event(
+        "stop", {"kind": "shiny", "reason": "r", "clip": None, "snapshot": None}
+    )
+    events._watch_asleep()
+    assert events.asleep == []
+    assert events.asleep_alerted  # caught or run from by hand: stop watching
+
+
+def test_console_asleep_check_leaves_a_manual_pad_alone(events, monkeypatch):
+    monkeypatch.setattr(padcheck, "probe_pad", lambda *_a, **_k: pytest.fail("probed"))
+    monkeypatch.setattr(state, "ASLEEP_PROBE_EVERY", 0)
+    monkeypatch.setattr(events, "_screen", lambda _after=0.0: None)
+    events.on_event(
+        "stop", {"kind": "shiny", "reason": "r", "clip": None, "snapshot": None}
+    )
+    events.manual = object()  # type: ignore[assignment]
+    events._watch_asleep()
+    events.manual = None
+    assert events.asleep == []
 
 
 def test_handler_errors_and_unknown_events_are_swallowed(events, monkeypatch, caplog):
@@ -752,6 +891,130 @@ def test_flee_gives_up_when_the_cursor_never_gets_there(pad, monkeypatch):
     monkeypatch.setattr(pad, "_screen", lambda _after=0.0: "battle_menu:bag")
     assert pad.manual_press("FLEE") == (False, t("manual.flee_cursor"))
     assert len(pad.presses) == state.FLEE_STEPS
+
+
+# ---------------------------------------------------------------------- catching
+@pytest.fixture
+def catching(pad, monkeypatch, tmp_path):
+    """A shiny stop on screen, video on, and a scripted series of screens."""
+    monkeypatch.setattr(state, "CATCH_SETTLE", 0)
+    monkeypatch.setattr(state, "CATCH_FRAMES", tmp_path / "catch")
+    pad.cap = types.SimpleNamespace(alive=True, latest_jpeg=lambda: (1, 1.0, b"jpg"))
+    pad.on_event(
+        "stop", {"kind": "shiny", "reason": "r", "clip": None, "snapshot": None}
+    )
+    pad.screens = []
+    monkeypatch.setattr(pad, "_screen", lambda _after=0.0: pad.screens.pop(0))
+    return pad
+
+
+def test_catch_open_pick_and_throw(catching):
+    # X on the battle menu, then the ball list stays up for the next presses.
+    catching.screens = ["battle_menu:fight", "other"]
+    assert catching.catch("open") == (True, t("catch.opened"))
+    assert catching.state()["catch"] == "balls"
+    catching.screens = ["other", "other", "other", "other"]
+    assert catching.catch("right")[0]
+    assert catching.catch("left")[0]
+    catching.screens = ["other", "other"]
+    assert catching.catch("throw") == (True, t("catch.thrown"))
+    assert catching.presses == ["X", "RIGHT", "LEFT", "A"]
+    assert catching.catch_phase == "thrown"
+    assert len(list(state.CATCH_FRAMES.glob("*.jpg"))) == 4
+
+
+def test_catch_refuses_without_a_review_stop(pad):
+    pad.cap = types.SimpleNamespace(alive=True)
+    assert pad.catch("open") == (False, t("catch.no_stop"))
+    pad.on_event(
+        "stop", {"kind": "user", "reason": "r", "clip": None, "snapshot": None}
+    )
+    assert pad.catch("open") == (False, t("catch.no_stop"))
+    assert pad.presses == []
+
+
+def test_catch_refuses_while_hunting_or_blind(catching):
+    catching.cap = None
+    assert catching.catch("open") == (False, t("catch.no_capture"))
+    catching.thread = alive()
+    assert catching.catch("open") == (False, t("manual.stop_first"))
+    assert catching.presses == []
+
+
+@pytest.mark.parametrize("screen", ["other", "black", "overworld", ""])
+def test_x_only_on_the_battle_menu(catching, screen):
+    catching.screens = [screen]
+    assert catching.catch("open") == (False, t("catch.no_menu"))
+    assert catching.presses == []
+
+
+def test_a_list_that_did_not_open_is_reported(catching):
+    catching.screens = ["battle_menu:fight", "battle_menu:fight"]
+    assert catching.catch("open") == (False, t("catch.not_opened"))
+    assert catching.catch_phase is None
+    catching.screens = ["battle_menu:fight"]
+    assert catching.catch("throw") == (False, t("catch.open_first"))
+    assert catching.presses == ["X"]  # A never reaches the battle menu
+
+
+@pytest.mark.parametrize("action", ["throw", "cancel", "left", "right"])
+def test_no_ball_press_once_the_battle_menu_is_back(catching, action):
+    catching.catch_phase = "balls"
+    catching.screens = ["battle_menu:run"]
+    assert catching.catch(action) == (False, t("catch.list_closed"))
+    assert catching.catch_phase is None
+    assert catching.presses == []  # A would run away, B would move the cursor
+
+
+@pytest.mark.parametrize("action", ["throw", "cancel", "left", "right"])
+def test_no_ball_press_without_a_readable_screen(catching, action):
+    catching.catch_phase = "balls"
+    catching.screens = [""]
+    assert catching.catch(action) == (False, t("catch.no_picture"))
+    assert catching.catch_phase == "balls"
+    assert catching.presses == []
+
+
+def test_no_ball_press_after_the_battle(catching):
+    catching.catch_phase = "balls"
+    catching.screens = ["overworld"]
+    assert catching.catch("throw") == (False, t("catch.battle_over"))
+    assert catching.catch_phase is None
+    assert catching.presses == []
+
+
+def test_after_a_throw_the_balls_can_open_again(catching):
+    catching.catch_phase = "thrown"
+    catching.screens = ["battle_menu:fight", "other"]
+    assert catching.catch("open") == (True, t("catch.opened"))
+
+
+def test_a_catch_press_right_after_a_reset_says_so(catching):
+    catching.fresh_reset = True
+    catching.screens = ["battle_menu:fight", "other"]
+    ok, msg = catching.catch("open")
+    assert ok
+    assert msg.endswith(t("manual.first_press"))
+
+
+def test_cancel_presses_b_once(catching):
+    catching.catch_phase = "balls"
+    catching.screens = ["other", "battle_menu:fight"]
+    assert catching.catch("cancel") == (True, t("catch.cancelled"))
+    assert catching.presses == ["B"]
+    assert catching.catch_phase is None
+
+
+def test_unknown_catch_action(catching):
+    assert catching.catch("bag") == (False, t("manual.unknown_key"))
+
+
+def test_a_new_stop_forgets_the_catch(catching):
+    catching.catch_phase = "thrown"
+    catching.on_event(
+        "stop", {"kind": "check", "reason": "r", "clip": None, "snapshot": None}
+    )
+    assert catching.catch_phase is None
 
 
 def test_idle_manual_pad_is_released(pad):

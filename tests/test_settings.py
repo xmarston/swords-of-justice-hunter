@@ -166,3 +166,29 @@ def test_patch_empty_changes_nothing():
     new, error = patch({}, current=current)
     assert error is None
     assert new == current
+
+
+def test_patch_update_settings():
+    new, error = patch({"check_updates": False, "update_dismissed": "0.4.0"})
+    assert error is None
+    assert (new["check_updates"], new["update_dismissed"]) == (False, "0.4.0")
+    _, error = patch({"update_dismissed": "x" * 50})
+    assert error == t("settings.bad_value", name="update_dismissed")
+    _, error = patch({"update_dismissed": 4})
+    assert error == t("settings.bad_value", name="update_dismissed")
+
+
+@pytest.mark.parametrize(("every", "summary"), [(50, True), (0, False), ("x", False)])
+def test_the_old_progress_alert_becomes_the_summary(every, summary):
+    cfg.PATH.parent.mkdir(parents=True)
+    cfg.PATH.write_text(json.dumps({"discord_every": every}), encoding="utf-8")
+    loaded = cfg.load()
+    assert loaded["discord_summary"] is summary
+    assert "discord_every" not in loaded
+
+
+def test_a_chosen_summary_setting_wins_over_the_old_one():
+    cfg.PATH.parent.mkdir(parents=True)
+    old = {"discord_every": 50, "discord_summary": False}
+    cfg.PATH.write_text(json.dumps(old), encoding="utf-8")
+    assert cfg.load()["discord_summary"] is False

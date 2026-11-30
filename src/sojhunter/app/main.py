@@ -170,6 +170,7 @@ def _run_app(port: int, *, no_window: bool) -> None:
     app = App(port)
     _background(app.ensure_capture)
     _background(app.watch_pad)
+    _background(app.updates.run)
     _background(lambda: _serve(app, port))
     try:
         if not wait_listening(port, LISTEN_TIMEOUT):

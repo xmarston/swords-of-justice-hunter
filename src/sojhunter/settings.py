@@ -29,6 +29,8 @@ NEAR_MISS_RANGE = (
     0.95,
 )  # below 0.3 every encounter counts; from 1.0 the hunt stops anyway
 CAMP_SLOTS = 10  # positions of Camp in the X menu: 0-4 top row, 5-9 bottom row
+VERSION_MAX = 20  # longest version text kept for update_dismissed
+SUMMARY_HOURS = (1, 3, 6)  # choices for the Discord summary interval
 
 
 class Settings(TypedDict):
@@ -45,10 +47,18 @@ class Settings(TypedDict):
     lan: bool  # also serve the UI to phones on the same network
     discord_webhook: str
     language: str  # "" = the system language, else "es" or "en"
-    discord_every: int  # also post a progress message every N encounters (0 = never)
+    # Discord alerts (design option 2). A possible shiny is always sent.
+    discord_problems: (
+        bool  # error stops, and the console falling asleep with a shiny waiting
+    )
+    discord_near: bool  # near misses, with their clip
+    discord_summary: bool  # a summary every discord_summary_hours while hunting
+    discord_summary_hours: int  # one of SUMMARY_HOURS
     setup_done: bool  # the first-run page has been completed
     near_miss_clips: bool  # keep a clip of normal encounters whose sparkles came close
     near_miss_at: float  # ...from this sparkle score (the hunt stops at 1.0)
+    check_updates: bool  # look for a newer release on GitHub at start and once a day
+    update_dismissed: str  # the release whose notice the user closed ("" = none)
 
 
 DEFAULTS: Settings = {
@@ -63,10 +73,15 @@ DEFAULTS: Settings = {
     "lan": False,
     "discord_webhook": "",
     "language": "",
-    "discord_every": 0,
+    "discord_problems": True,
+    "discord_near": False,
+    "discord_summary": False,
+    "discord_summary_hours": 3,
     "setup_done": False,
     "near_miss_clips": True,
     "near_miss_at": 0.8,
+    "check_updates": True,
+    "update_dismissed": "",
 }
 
 _DEFAULTS: dict[str, Any] = dict(DEFAULTS)
@@ -77,6 +92,10 @@ _BOOL_KEYS = (
     "lan",
     "setup_done",
     "near_miss_clips",
+    "check_updates",
+    "discord_problems",
+    "discord_near",
+    "discord_summary",
 )
 _LOCKED_WHILE_RUNNING = ("port", "capture", "camp_slot")
 _save_lock = threading.Lock()
@@ -99,16 +118,13 @@ def _is_slot(value: object) -> bool:
     )
 
 
-def _is_count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 # What a stored value must look like; keys not listed must match their default's type.
 _CHECKS: dict[str, Callable[[object], bool]] = {
     "camp_slot": _is_slot,
     "max_encounters": lambda v: v is None or _is_int(v),
-    "discord_every": _is_count,
+    "discord_summary_hours": lambda v: v in SUMMARY_HOURS and _is_int(v),
     "near_miss_at": _is_number,
+    "update_dismissed": lambda v: isinstance(v, str) and len(v) <= VERSION_MAX,
 }
 
 
@@ -144,7 +160,16 @@ def load() -> Settings:
     if not isinstance(data, dict):
         log.error("%s does not hold a JSON object: using the defaults", PATH)
         return _build({}, "settings")
-    return _build(data, str(PATH.name))
+    return _build(_migrate(data), str(PATH.name))
+
+
+def _migrate(data: dict[str, Any]) -> dict[str, Any]:
+    """Carry settings of older versions over to the keys that replaced them."""
+    out = dict(data)
+    every = out.pop("discord_every", None)  # 0.3: a progress message every N encounters
+    if "discord_summary" not in out and _is_int(every) and every > 0:
+        out["discord_summary"] = True
+    return out
 
 
 def save(data: Mapping[str, Any]) -> Settings:
@@ -247,9 +272,9 @@ def apply_patch(
 
 
 def _patch_text(new: dict[str, Any], patch: dict[str, Any]) -> str | None:
-    for key in ("port", "capture"):
+    for key in ("port", "capture", "update_dismissed"):
         if key in patch:
-            if not isinstance(patch[key], str):
+            if not _valid(key, patch[key]):
                 return t("settings.bad_value", name=key)
             new[key] = patch[key]
     return None
@@ -276,12 +301,19 @@ def _patch_camp_slot(new: dict[str, Any], patch: dict[str, Any]) -> str | None:
 
 
 def _patch_counts(new: dict[str, Any], patch: dict[str, Any]) -> str | None:
-    """max_encounters and discord_every: junk or a number below 1 means "off"."""
-    for key, off in (("max_encounters", None), ("discord_every", 0)):
-        if key in patch:
-            raw = patch[key]
-            v = None if raw is None or raw == "" else _to_int(raw)
-            new[key] = v if v and v > 0 else off
+    """max_encounters: junk or a number below 1 means "no limit".
+
+    discord_summary_hours must be one of SUMMARY_HOURS.
+    """
+    if "max_encounters" in patch:
+        raw = patch["max_encounters"]
+        v = None if raw is None or raw == "" else _to_int(raw)
+        new["max_encounters"] = v if v and v > 0 else None
+    if "discord_summary_hours" in patch:
+        hours = _to_int(patch["discord_summary_hours"])
+        if hours not in SUMMARY_HOURS:
+            return t("settings.bad_value", name="discord_summary_hours")
+        new["discord_summary_hours"] = hours
     return None
 
 

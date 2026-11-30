@@ -104,6 +104,7 @@ function render(s) {
   $("padText").textContent = pad.text;
   $("padText").closest(".pad-status").className = "pad-status " + lvl;
   $("checkPad").disabled = s.running || pad.level === "checking";
+  renderPadHelp(s, pad);
   $("dotCap").className = "dot " + (s.capture_ok ? "ok" : "bad");
 
   const tag = $("screenTag");
@@ -122,6 +123,8 @@ function render(s) {
   }
 
   renderBanner(s);
+  renderUpdate(s);
+  renderCatch();
   renderRows(s);
   watchNear(s);
 
@@ -164,6 +167,39 @@ function renderHunt(s) {
 }
 
 let bannerDismissed = null;
+// Controller help: design option 1. When the ESP32 answers but the Switch doesn't see it,
+// the one-line status turns into the steps that fix it; it goes away once the pad is back.
+// A check takes a few seconds: the card stays up meanwhile instead of flickering away.
+const PAD_HELP_KEYS = ["pad.not_seen", "pad.reset_failed"];
+let padHelpShown = false;
+
+function renderPadHelp(s, pad) {
+  const checking = pad.level === "checking";
+  const show = !s.running && (PAD_HELP_KEYS.includes(pad.key) || (checking && padHelpShown));
+  padHelpShown = show;
+  $("padHelp").hidden = !show;
+  $("padText").closest(".pad-status").hidden = show;
+  if (show) $("padHelpIntro").textContent = T("pad.help_intro", { port: pad.port || "" });
+  $("padHelpCheck").disabled = checking;
+  $("padHelpCheck").textContent = T(checking ? "ui.checking" : "pad.help_check");
+}
+
+// New version notice: design option 2. Hidden while hunting so it never distracts; the ✕
+// hides it until the next version. The links come from the server, built from the tag.
+const GITHUB = "https://github.com/";
+
+function renderUpdate(s) {
+  const u = s.update;
+  const show = !!u && !s.running && s.settings.update_dismissed !== u.version &&
+    u.url.startsWith(GITHUB) && u.download.startsWith(GITHUB);
+  $("updateBar").hidden = !show;
+  if (!show) return;
+  $("updateTitle").textContent = T("update.title", { version: u.version });
+  $("updateText").textContent = T("update.text", { current: u.current });
+  $("updateNotes").href = u.url;
+  $("updateGet").href = u.download;
+}
+
 function renderBanner(s) {
   const b = s.last_stop;
   const banner = $("banner");
@@ -177,6 +213,7 @@ function renderBanner(s) {
   $("bannerText").textContent = b.reason;
   $("bannerClip").textContent = b.clip ? T("ui.clip_saved", { path: b.clip }) : "";
   $("bannerResume").hidden = b.kind !== "check";
+  $("bannerCatch").hidden = !(b.kind === "shiny" || b.kind === "check");
   $("bannerRecal").hidden = !(b.kind === "check" && b.recalibrate);
 }
 
@@ -411,6 +448,56 @@ $("bannerHide").addEventListener("click", () => {
   $("banner").hidden = true;
 });
 
+// ---------------------------------------------------------------- catching
+// Design option 2: the live view, big, and the steps. The server checks the screen before
+// every press; the throw also waits for the user's confirmation.
+let catchBusy = false;
+
+function renderCatch() {
+  if (!$("catchDialog").open) return;
+  const phase = state ? state.catch : null;
+  const done = { balls: 1, thrown: 3 }[phase] || 0;   // steps finished
+  for (const i of [1, 2, 3]) {
+    const li = $("catchStep" + i);
+    li.classList.toggle("done", i <= done);
+    li.classList.toggle("current", i === done + 1);
+    li.querySelector(".catch-mark").textContent = i <= done ? "✓" : String(i);
+  }
+  $("catchOpen").hidden = phase === "balls";  // after a throw too: a ball can break free
+  $("catchPick").hidden = phase !== "balls";
+  $("catchDone").hidden = phase !== "thrown";
+  $("catchCancel").hidden = phase !== "balls";
+  for (const id of ["catchOpen", "catchLeft", "catchRight", "catchThrow", "catchCancel"]) {
+    $(id).disabled = catchBusy || !state || state.running;
+  }
+}
+
+async function catchStep(action) {
+  if (catchBusy) return;
+  if (action === "throw" && !confirm(T("catch.confirm_throw"))) return;
+  catchBusy = true;
+  renderCatch();
+  const r = await api("/api/catch", { action });
+  catchBusy = false;
+  say("catchMsg", r.message && r.message !== "ok" ? r.message : "", r.ok ? "" : "error");
+  await poll();
+  renderCatch();
+}
+
+$("bannerCatch").addEventListener("click", () => {
+  say("catchMsg", "");
+  $("catchLive").src = "/stream.mjpg?t=" + Date.now();
+  $("catchDialog").showModal();
+  renderCatch();
+});
+$("catchOpen").addEventListener("click", () => catchStep("open"));
+$("catchLeft").addEventListener("click", () => catchStep("left"));
+$("catchRight").addEventListener("click", () => catchStep("right"));
+$("catchThrow").addEventListener("click", () => catchStep("throw"));
+$("catchCancel").addEventListener("click", () => catchStep("cancel"));
+$("catchClose").addEventListener("click", () => $("catchDialog").close());
+$("catchDialog").addEventListener("close", () => $("catchLive").removeAttribute("src"));
+
 // ---------------------------------------------------------------- language
 document.querySelectorAll(".lang button").forEach((b) => {
   b.addEventListener("click", async () => {
@@ -433,8 +520,7 @@ function fillForm(cfg) {
   setSelect("setupPort", cfg.port);
   setSelect("setupCapture", cfg.capture);
   $("max_encounters").value = cfg.max_encounters || "";
-  $("discord_every").value = cfg.discord_every || "";
-  for (const k of ["beep", "save_clip", "switch_capture", "lan", "near_miss_clips"]) $(k).checked = !!cfg[k];
+  for (const k of ["beep", "save_clip", "switch_capture", "lan", "near_miss_clips", "check_updates"]) $(k).checked = !!cfg[k];
   $("near_miss_at").value = cfg.near_miss_at ?? 0.8;
   $("discord_webhook").placeholder = cfg.discord_set
     ? T("ui.webhook_set", { hint: cfg.discord_hint })
@@ -668,10 +754,10 @@ for (const id of ["retryCap", "setupRetryCap"]) {
   });
 }
 
-for (const id of ["checkPad", "setupCheckPad"]) {
+for (const id of ["checkPad", "setupCheckPad", "padHelpCheck"]) {
   $(id).addEventListener("click", async () => {
     $(id).disabled = true;
-    $(id === "checkPad" ? "padText" : "setupPadText").textContent = T("ui.checking");
+    $(id === "setupCheckPad" ? "setupPadText" : "padText").textContent = T("ui.checking");
     await api("/api/check-pad");
     setTimeout(poll, 300);
   });
@@ -712,7 +798,11 @@ $("testDiscord").addEventListener("click", async () => {
 });
 
 // Where the error of a failed save is shown; settings without a place of their own use controlMsg.
-const SETTING_MSG = { discord_webhook: "discordMsg", near_miss_at: "nearMsg" };
+const SETTING_MSG = {
+  discord_webhook: "discordMsg", near_miss_at: "nearMsg",
+  discord_problems: "alertsMsg", discord_near: "alertsMsg", discord_summary: "alertsMsg",
+  discord_summary_hours: "alertsMsg",
+};
 
 async function saveSetting(name, value) {
   const r = await api("/api/settings", { [name]: value });
@@ -732,12 +822,17 @@ for (const [id, name] of [["port", "port"], ["capture", "capture"], ["setupPort"
   });
   $(id).addEventListener("focus", loadOptions);
 }
-for (const id of ["beep", "save_clip", "switch_capture", "lan"]) {
+for (const id of ["beep", "save_clip", "switch_capture", "lan", "check_updates"]) {
   $(id).addEventListener("change", (e) => saveSetting(id, e.target.checked));
 }
-for (const id of ["max_encounters", "discord_every"]) {
-  $(id).addEventListener("change", (e) => saveSetting(id, e.target.value));
-}
+$("updateHide").addEventListener("click", async () => {
+  const u = state && state.update;
+  if (!u) return;
+  $("updateBar").hidden = true;
+  const r = await saveSetting("update_dismissed", u.version);
+  if (r.ok) state.settings.update_dismissed = u.version;
+});
+$("max_encounters").addEventListener("change", (e) => saveSetting("max_encounters", e.target.value));
 $("discord_webhook").addEventListener("change", async (e) => {
   const v = e.target.value.trim();
   if (!v) return;
@@ -748,6 +843,61 @@ $("discord_webhook").addEventListener("change", async (e) => {
     $("discordMsg").className = "hint good";
     $("discordMsg").textContent = T("ui.webhook_saved");
   }
+});
+
+// ---------------------------------------------------------------- Discord alerts
+// Design option 2 ("Elegir avisos"): every message as Discord shows it, with its switch.
+// The previews use the same texts the app sends, filled with this hunt's numbers.
+function renderAlerts() {
+  if (!state) return;
+  const cfg = state.settings;
+  const n = state.encounters || 0;
+  const hours = cfg.discord_summary_hours || 3;
+  const near = cfg.near_miss_at ?? 0.8;
+  const first = Math.max(n - 386, 0);  // an example period of about 3 hours
+  const previews = {
+    shiny: [T("discord.shiny_title"), T("discord.shiny_text", { reason: T("stop.head_shiny"), total: fmtNum(n) })],
+    discord_problems: [T("discord.asleep_title"), T("discord.asleep_text", { total: fmtNum(n) })],
+    discord_near: [T("discord.near_title", { n: fmtNum(n) }),
+      T("discord.near_text", { sparkle: fmtDec(Math.min(near + 0.1, 0.99), 2), at: fmtDec(near, 2) })],
+    discord_summary: [T("discord.summary_title", { hours }), T("discord.summary_text", {
+      count: fmtNum(n - first), first: fmtNum(first), last: fmtNum(n),
+      rate: state.rate, near: 2,
+      charm: fmtDec(100 * cumOdds(3 / 4096, n), 0), plain: fmtDec(100 * cumOdds(1 / 4096, n), 0),
+    })],
+  };
+  for (const card of document.querySelectorAll("#alertsDialog .alert-card")) {
+    const key = card.dataset.alert;
+    const on = key === "shiny" || !!cfg[key];
+    card.classList.toggle("off", !on);
+    card.querySelector(".switch").setAttribute("aria-checked", String(on));
+    card.querySelector(".embed-title").textContent = previews[key][0];
+    card.querySelector(".embed-body").textContent = previews[key][1];
+  }
+  $("discord_summary_hours").value = String(hours);
+  $("discord_summary_hours").disabled = !cfg.discord_summary;
+}
+
+$("chooseAlerts").addEventListener("click", () => {
+  say("alertsMsg", "");
+  renderAlerts();
+  $("alertsDialog").showModal();
+});
+$("alertsClose").addEventListener("click", () => $("alertsDialog").close());
+for (const btn of document.querySelectorAll("#alertsDialog .switch:not([disabled])")) {
+  btn.addEventListener("click", async () => {
+    const key = btn.dataset.setting;
+    const value = btn.getAttribute("aria-checked") !== "true";
+    const r = await saveSetting(key, value);
+    if (r.ok && state) state.settings[key] = value;
+    renderAlerts();
+  });
+}
+$("discord_summary_hours").addEventListener("change", async (e) => {
+  const hours = Number(e.target.value);
+  const r = await saveSetting("discord_summary_hours", hours);
+  if (r.ok && state) state.settings.discord_summary_hours = hours;
+  renderAlerts();
 });
 
 // ---------------------------------------------------------------- first run actions

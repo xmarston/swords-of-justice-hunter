@@ -73,9 +73,17 @@ Después crea tu primera **caza**: el Pokémon que buscas y un nombre, por ejemp
 - El **mando manual** manda pulsaciones sueltas con la caza parada, más "Huir del combate" y
   "Cerrar menús".
 - **Probabilidad shiny** muestra la probabilidad de haberlo visto ya, con y sin amuleto iris.
-- **Discord**: pega la URL de un webhook para recibir un mensaje cuando la caza pare (con
-  captura de pantalla y vídeo) y, si quieres, cada N encuentros.
+- **Discord**: pega la URL de un webhook para recibir un mensaje cuando la caza pare por un
+  posible shiny (con captura de pantalla y vídeo). **Elegir avisos…** enseña cada mensaje tal
+  como llega y enciende o apaga el resto: problemas (una parada por error, o la consola
+  dormida con un shiny esperando), casi shiny con su vídeo, y un resumen cada 1, 3 o 6 horas.
 - **Ver desde el móvil** sirve la página en tu red local.
+- **Capturar…** (en un posible shiny o un encuentro raro) abre las Poké Balls con X, te deja
+  elegir la Master Ball con ◀ ▶ mirando la imagen en directo y la lanza con A cuando lo
+  confirmas. Lee la pantalla antes de cada pulsación y se niega si caería en el menú de
+  combate. Por ahora la ball se elige a mano.
+- **Versiones nuevas**: la app pregunta a GitHub por la última release al arrancar y una vez al
+  día, y muestra una franja si hay una más nueva. Ajustes > **Buscar versiones nuevas** lo apaga.
 
 Una caza es el Pokémon que buscas con un Pokémon concreto al frente de tu equipo. Ten una
 caza por combinación y cambia entre ellas desde la tarjeta de arriba.
@@ -85,7 +93,7 @@ caza por combinación y cambia entre ellas desde la tarjeta de arriba.
 | Problema | Qué hacer |
 | --- | --- |
 | "No puedo abrir COMx" | SerialPrograms (u otro programa) tiene el puerto. Ciérralo. |
-| El ESP32 responde pero la Switch no lo ve | Pulsa **Comprobar**: la app lo reinicia desde el PC. Si no basta, desenchufa el ESP32 y vuelve a enchufarlo. |
+| El ESP32 responde pero la Switch no lo ve | 1. **Quita el cable USB del ESP32 y vuelve a conectarlo**, espera 5 s y pulsa **Comprobar** (casi siempre basta). 2. Mira que la Switch esté despierta y en el juego: si la capturadora dice «No Signal», está dormida. 3. En la Switch, Ajustes de la consola → Mandos y accesorios (Mandos y sensores en la Switch 1) → «Comunicación por cable del mando Pro»: activada. 4. Cierra SerialPrograms. La app muestra estos pasos debajo del estado del mando. |
 | "La capturadora está ocupada" | Cierra OBS o lo que esté mostrando la capturadora y pulsa **Reintentar**. |
 | Para porque un diálogo dura unas décimas más o menos | Has cambiado el Pokémon de delante: **Recalibrar**. |
 | Para nada más empezar: "hay un combate en pantalla que no he visto empezar" | Ya había un combate en pantalla. Termínalo o huye, y luego empieza. |

@@ -73,9 +73,17 @@ Then create your first **hunt**: the Pokémon you are after and a name, for exam
 - The **manual controller** sends single presses while the hunt is stopped, plus "Run from
   battle" and "Close menus".
 - **Shiny odds** shows the chance of having seen it by now, with and without the Shiny Charm.
-- **Discord**: paste a webhook URL to get a message when the hunt stops (with a screenshot
-  and the clip) and, if you want, every N encounters.
+- **Discord**: paste a webhook URL to get a message when the hunt stops on a possible shiny
+  (with a screenshot and the clip). **Choose alerts…** shows every message as it arrives and
+  turns on or off the rest: problems (an error stop, or the console falling asleep while a
+  shiny waits), near misses with their clip, and a summary every 1, 3 or 6 hours.
 - **View from your phone** serves the page on your local network.
+- **Catch…** (on a possible shiny or odd encounter) opens the Poké Balls with X, lets you
+  pick the Master Ball with ◀ ▶ while watching the live picture, and throws it with A once
+  you confirm. It reads the screen before every press and refuses one that would land on the
+  battle menu. Picking the ball is by hand for now.
+- **New versions**: the app asks GitHub for the latest release at start and once a day, and
+  shows a strip when there is a newer one. Settings > **Look for new versions** turns it off.
 
 One hunt is the Pokémon you are after with one particular lead Pokémon. Keep a hunt per
 combination and switch between them from the card at the top.
@@ -85,7 +93,7 @@ combination and switch between them from the card at the top.
 | Problem | What to do |
 | --- | --- |
 | "Can't open COMx" | SerialPrograms (or another program) has the port. Close it. |
-| The ESP32 answers but the Switch does not see it | Press **Check**: the app restarts it from the PC. If that fails, unplug the ESP32 and plug it back in. |
+| The ESP32 answers but the Switch does not see it | 1. **Unplug the ESP32's USB cable and plug it back in**, wait 5 s and press **Check** (that is almost always enough). 2. Make sure the Switch is awake and in the game: if the capture card shows "No Signal", it is asleep. 3. On the Switch, System Settings → Controllers and Accessories (Controllers and Sensors on a Switch 1) → "Pro Controller Wired Communication": on. 4. Close SerialPrograms. The app shows these steps under the controller status. |
 | "The capture card is busy" | Close OBS or anything else showing the card, then **Retry**. |
 | It stops with a dialog length off by a few tenths | You changed the lead Pokémon: **Recalibrate**. |
 | It stops at once: "a battle is on screen that I didn't see start" | A battle was already on screen. Finish or run from it, then start. |
