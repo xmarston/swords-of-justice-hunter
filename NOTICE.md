@@ -47,6 +47,9 @@ The portable build bundles Python and these packages, each under its own license
 Flask, Werkzeug, Jinja2, MarkupSafe, ItsDangerous, Click and colorama (BSD-3-Clause), Blinker (MIT),
 NumPy (BSD-3-Clause), pySerial (BSD-3-Clause) and OpenCV (`opencv-python`, Apache-2.0, whose wheel
 carries its own LGPL build of FFmpeg's libraries; see its license files under `_internal/cv2`).
+The app window uses pywebview (BSD-3-Clause) with the Microsoft WebView2 SDK libraries it ships
+(BSD-3-Clause), pythonnet and clr-loader (MIT), cffi (MIT-0), pycparser (BSD-3-Clause), Bottle and
+proxy_tools (MIT) and typing_extensions (PSF-2.0). The WebView2 runtime itself is part of Windows.
 
 Pokémon and Pokémon Sword and Shield are trademarks of Nintendo, Creatures Inc. and GAME FREAK inc.
 This project is not affiliated with or endorsed by them.

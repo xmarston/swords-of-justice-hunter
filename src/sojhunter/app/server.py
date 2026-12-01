@@ -120,6 +120,7 @@ def make_server(app: App) -> Flask:
     _state_routes(web, app)
     _hunt_actions(web, app)
     _config_actions(web, app)
+    _app_actions(web, app)
     _video(web, app)
     return web
 
@@ -254,25 +255,6 @@ def _config_actions(web: Flask, app: App) -> None:
             return jsonify({"ok": False, "message": message}), 400
         return jsonify({"ok": True})
 
-    @web.post("/api/update/install")
-    def api_install_update() -> Reply:
-        return _answer(app.install_update())
-
-    @web.post("/api/update/cancel")
-    def api_cancel_update() -> Response:
-        app.selfupdate.cancel()
-        return jsonify({"ok": True})
-
-    @web.post("/api/update/dismiss")
-    def api_dismiss_update() -> Response:
-        app.selfupdate.dismiss()
-        return jsonify({"ok": True})
-
-    @web.post("/api/updates/check")
-    def api_check_updates() -> Response:
-        # The .exe opened again while the app runs asks for this before showing the window.
-        return jsonify({"ok": True, "checking": app.updates.recheck()})
-
     @web.get("/api/profiles")
     def api_profiles() -> Response:
         return jsonify({"current": app.profile.id, "profiles": app.profile_list()})
@@ -301,6 +283,35 @@ def _config_actions(web: Flask, app: App) -> None:
             wait=True,
         )
         return _answer((ok, info), status_bad=502)
+
+
+def _app_actions(web: Flask, app: App) -> None:
+    """Updates and the app's own window."""
+
+    @web.post("/api/update/install")
+    def api_install_update() -> Reply:
+        return _answer(app.install_update())
+
+    @web.post("/api/update/cancel")
+    def api_cancel_update() -> Response:
+        app.selfupdate.cancel()
+        return jsonify({"ok": True})
+
+    @web.post("/api/update/dismiss")
+    def api_dismiss_update() -> Response:
+        app.selfupdate.dismiss()
+        return jsonify({"ok": True})
+
+    @web.post("/api/window/show")
+    def api_show_window() -> Response:
+        # The .exe opened again while the app runs: bring the app's own window up.
+        show = app.bring_window_up
+        return jsonify({"ok": bool(show and show())})
+
+    @web.post("/api/updates/check")
+    def api_check_updates() -> Response:
+        # The .exe opened again while the app runs asks for this before showing the window.
+        return jsonify({"ok": True, "checking": app.updates.recheck()})
 
 
 def _frame_or_none(app: App) -> bytes | None:

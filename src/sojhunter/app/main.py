@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import logging
 import os
 import pathlib
@@ -23,7 +24,7 @@ from sojhunter import APP_NAME, __version__, i18n
 from sojhunter import settings as cfg
 from sojhunter.app.server import make_server
 from sojhunter.app.state import DEFAULT_PORT, App
-from sojhunter.app.window import open_window, port_in_use, wait_listening
+from sojhunter.app.window import NativeWindow, open_window, port_in_use, wait_listening
 from sojhunter.paths import HOME, LOGS, UI, ffmpeg
 from sojhunter.winutil import NO_WINDOW, above_normal_priority
 
@@ -151,6 +152,23 @@ def _show_window(app: App, url: str) -> None:
         open_window(url)
 
 
+def ask_to_show(port: int) -> bool:
+    """Ask the app already running on `port` to bring its own window up. False if it can't.
+
+    An app shown in Edge (or an older version) has no window of its own to show: then
+    the caller opens one onto it, as before.
+    """
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/window/show", data=b"", method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=UPDATE_ASK_TIMEOUT) as r:  # noqa: S310 - our own local server
+            return bool(json.loads(r.read(4096)).get("ok"))
+    except (OSError, ValueError) as e:
+        log.info("the running app could not show its window: %s", e)
+        return False
+
+
 def ask_for_update_check(port: int) -> None:
     """Ask the app already running on `port` to look for a newer release now.
 
@@ -187,6 +205,27 @@ def exit_reason(app: App, now: float) -> str | None:
     return None
 
 
+def _native_window(app: App, url: str) -> str | None:
+    """Show the app in its own window until it closes; None if there can't be one.
+
+    Closing the window ends the app, as closing the Edge window did. An update ends it
+    too (the window closes and the new version opens a new one).
+    """
+    window = NativeWindow()
+    app.bring_window_up = window.bring_to_front
+    try:
+        return window.run(
+            url,
+            lambda: (
+                "restarting into the new version"
+                if app.selfupdate.restart_now
+                else None
+            ),
+        )
+    finally:
+        app.bring_window_up = None
+
+
 def _run_app(port: int, *, no_window: bool) -> None:
     url = f"http://127.0.0.1:{port}/"
     app = App(port)
@@ -204,7 +243,9 @@ def _run_app(port: int, *, no_window: bool) -> None:
             while not app.selfupdate.restart_now:
                 time.sleep(LOOP_PAUSE)
             reason = "restarting into the new version"
-        else:
+        elif reason := _native_window(app, url):
+            pass
+        else:  # no window of its own: an Edge window, alive while the page polls
             _show_window(app, url)
             while not (reason := exit_reason(app, time.monotonic())):
                 time.sleep(LOOP_PAUSE)
@@ -230,7 +271,7 @@ def main() -> None:
     i18n.set_language(cfg.load()["language"])
     if port_in_use(args.port):  # already running: just show it
         ask_for_update_check(args.port)
-        if not args.no_window:
+        if not args.no_window and not ask_to_show(args.port):
             open_window(f"http://127.0.0.1:{args.port}/")
         return
     _run_app(args.port, no_window=args.no_window)

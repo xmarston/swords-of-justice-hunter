@@ -138,6 +138,8 @@ class App:
         self._capture_lock = threading.Lock()
         self.last_seen = time.monotonic()  # last /api/state poll from a window
         self.bye_at: float | None = None  # a window said it was closing
+        # Brings the app's own window up (set while it is open; see main).
+        self.bring_window_up: Callable[[], bool] | None = None
         self.pad: PadStatus = padcheck.checking()
         self.manual: c.Controller | None = (
             None  # manual pad connection, closed when idle
